@@ -1,0 +1,34 @@
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
+
+FROM base AS docs
+ADD --checksum=sha256:aabd128ebe91f4ef352887afe1da5b947c3e4c57bad3b3a8ac9467665323a495 https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.30.2.tgz /swagger.tgz
+ADD --checksum=sha256:01ba9840ed89ca7862268d8d21892bcaa54e0fce6a62941faf12021834cd2032 https://registry.npmjs.org/redoc/-/redoc-2.5.1.tgz /redoc.tgz
+RUN mkdir /assets /assets/redoc && \
+    tar xzf /swagger.tgz -C /assets --strip-components=1 \
+      package/swagger-ui-bundle.js package/swagger-ui.css package/favicon-32x32.png \
+      package/LICENSE package/NOTICE package/swagger-ui-bundle.js.LICENSE.txt && \
+    tar xzf /redoc.tgz -C /assets/redoc --strip-components=1 \
+      package/LICENSE package/bundles/redoc.standalone.js package/bundles/redoc.standalone.js.LICENSE.txt
+
+FROM base AS runtime
+# Keep the entire Python/native stack on Debian's ABI. No desktop or pip overlay.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3=3.13.5-1 python-is-python3=3.13.3-1 \
+      python3-qgis=3.40.6+dfsg-1 qgis-providers=3.40.6+dfsg-1 \
+      python3-pyqt5=5.15.11+dfsg-2 python3-gdal=3.10.3+dfsg-1 \
+      python3-fastapi=0.115.11-4 python3-uvicorn=0.32.0-3 \
+      python3-pydantic=2.10.6-2 python3-pydantic-settings=2.8.1-2 \
+      python3-psycopg=3.2.6-1 python3-pytest=8.3.5-2 python3-httpx=0.28.1-1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
+RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime
+WORKDIR /app
+COPY --from=docs /assets /app/assets
+COPY src/ src/
+COPY migrations/ migrations/
+COPY tests/ tests/
+COPY pyproject.toml .
+USER gis
+CMD ["python", "-m", "local_gis"]

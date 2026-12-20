@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--import-mode=importlib -p no:cacheprovider --strict-markers"
+markers = ["integration: requires a running PostGIS and the GIS image"]

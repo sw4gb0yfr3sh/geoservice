@@ -1,0 +1,38 @@
+name: Platform
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Start clean platform
+        run: |
+          mkdir -p data
+          umask 077
+          sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose config -q
+          docker compose up --build --wait --wait-timeout 120
+      - name: Check platform
+        run: |
+          bash tests/smoke.sh
+          docker compose exec -T gis python -m pytest -q
+      - name: Verify named volume survives recreation
+        run: |
+          stamp() {
+            docker compose exec -T db psql -U local_gis -d local_gis -Atc 'SELECT min(applied_at) FROM public.schema_migrations'
+          }
+          before=$(stamp)
+          docker compose down
+          docker compose up --wait --wait-timeout 120
+          test -n "$before" && test "$before" = "$(stamp)"
+          bash tests/smoke.sh
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down

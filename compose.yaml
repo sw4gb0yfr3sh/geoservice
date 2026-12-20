@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgis/postgis:17-3.7@sha256:09c7e577b69120e6895815344fde4ab2dbf985e499175354c36806dd36a26d28
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-local_gis}
+      POSTGRES_USER: ${POSTGRES_USER:-local_gis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER:-local_gis}", "-d", "${POSTGRES_DB:-local_gis}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gis:
+    build: .
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-local_gis}
+      DB_USER: ${POSTGRES_USER:-local_gis}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password in .env}
+      DB_TIMEOUT_SECONDS: ${DB_TIMEOUT_SECONDS:-5}
+      DATA_ROOT: /data
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - type: bind
+        source: ${DATA_ROOT:-./data}
+        target: /data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=12).close()"]
+      interval: 10s
+      timeout: 15s
+      start_period: 5s
+      retries: 5
+
+volumes:
+  pgdata:
