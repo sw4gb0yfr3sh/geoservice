@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,23 +17,6 @@ from local_gis.db.spatial import covers
 
 pytestmark = pytest.mark.integration
 SOURCE = Source.model_validate_json((Path(__file__).parents[1] / "fixtures/catalog.json").read_bytes())
-
-
-@pytest.fixture
-def isolated(tmp_path, monkeypatch):
-    # No synthetic publications, manifest replacements or table drops in the operator DB.
-    settings = Settings()
-    name = "test_catalog_" + uuid4().hex
-    with connect(settings) as admin:
-        admin.autocommit = True
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-        try:
-            monkeypatch.setenv("DB_NAME", name)
-            monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-            migrate(Settings())
-            yield Settings()
-        finally:
-            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
 def test_mask():

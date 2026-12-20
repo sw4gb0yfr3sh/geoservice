@@ -13,10 +13,16 @@ from local_gis.datasets.models import REGION, Component, Layer, Source
 from local_gis.datasets.storage import sync_manifest
 from local_gis.db import connect
 
+
+class PublicationError(RuntimeError):
+    """A safe, actionable error suitable for the public attempt record."""
+
+
 Builder = Callable[[psycopg.Connection, int], list[Layer]]
 
 
-def publish(settings: Settings, component: Component, source: Source, build: Builder) -> int:
+def publish(settings: Settings, component: Component, source: Source, build: Builder,
+            *, skip_matching: bool = False) -> int | None:
     """Build and validate revision-specific artifacts, then atomically switch visibility.
 
     The callback receives a transaction and revision ID. Never overwrite published
@@ -40,6 +46,15 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     error='Previous importer disconnected. Inspect abandoned staging files.'
                 WHERE region_id=%s AND component=%s AND state='importing'
             """, key)
+            # Recover abandoned attempts even when this invocation is a no-op.
+            duplicate = skip_matching and conn.execute("""
+                SELECT 1 FROM dataset_revisions WHERE region_id=%s AND component=%s AND published
+                  AND source->>'sha256'=%s AND source->>'import_profile'=%s
+            """, (*key, source.sha256, source.import_profile)).fetchone()
+        if duplicate:
+            sync_manifest(settings)
+            return None
+        with conn.transaction():
             revision, = conn.execute("""
                 INSERT INTO dataset_revisions(region_id,component,source)
                 VALUES (%s,%s,%s) RETURNING revision_id
@@ -65,14 +80,15 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     UPDATE datasets SET freshness='not_checked', checked_at=NULL
                     WHERE region_id=%s AND component=%s
                 """, key)
-        except BaseException:
+        except BaseException as exc:
             # Never persist arbitrary exception text (paths, credentials, etc.).
             if not conn.closed:
                 conn.execute("""
                     UPDATE dataset_revisions SET state='failed', finished_at=clock_timestamp(),
-                        error='Import failed or interrupted. Inspect staging and retry.'
+                        error=%s
                     WHERE revision_id=%s AND state='importing'
-                """, (revision,))
+                """, (str(exc)[:500] if isinstance(exc, PublicationError) else
+                      "Import failed or interrupted. Inspect staging and retry.", revision))
             try:
                 sync_manifest(settings)
             except Exception:

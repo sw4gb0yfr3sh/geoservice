@@ -14,9 +14,9 @@ The extent in WGS84 is west −9.517028, south 36.961823, east −6.189159, nort
 
 ## Extraction versus support
 
-The [Geofabrik Portugal extract](https://download.geofabrik.de/europe/portugal.html) has a much wider [extraction polygon](https://download.geofabrik.de/europe/portugal.poly). On 2026-12-20 its envelope spanned −31.6 to −6.179513 longitude and 29.7 to 42.1639 latitude. Testing the polygon with OGR included Lisbon, Funchal and Ponta Delgada. This proves extraction scope only. The PBF contents and edge completeness await Prompt 03. Future extraction must exclude the archipelagos while allowing context for complete edge geometries. Use the DGT mask independently for support checks.
+The [Geofabrik Portugal extract](https://download.geofabrik.de/europe/portugal.html) has a much wider [extraction polygon](https://download.geofabrik.de/europe/portugal.poly). On 2026-12-20 its envelope spanned −31.6 to −6.179513 longitude and 29.7 to 42.1639 latitude. Testing the polygon with OGR included Lisbon, Funchal and Ponta Delgada. The checksum of that polygon was unchanged during Prompt 03. The importer excludes the archipelagos and keeps edge context as described below. The unbuffered DGT mask remains the support check. Country-scale PBF validation is pending.
 
-No OSM or elevation data is installed by these steps. Future OSM data requires separate [© OpenStreetMap contributors, ODbL attribution](https://www.openstreetmap.org/copyright). Terrain provider and license details belong to the imported terrain revision. No provider freshness requests run in this stage.
+The mask installs no OSM or elevation data. Imported OSM data requires separate [© OpenStreetMap contributors, ODbL attribution](https://www.openstreetmap.org/copyright). Terrain provider and license details belong to the imported terrain revision. No provider freshness requests run in this stage.
 
 ## Database and files
 
@@ -26,13 +26,60 @@ PostgreSQL owns the named `pgdata` volume. The WSL bind mount contains the follo
 
 | Path | Purpose |
 | --- | --- |
-| `raw/osm/`, `raw/elevation/` | Future original inputs |
+| `raw/osm/`, `raw/elevation/` | Original inputs and verified snapshots |
 | `staging/` | Private work for a new revision |
 | `derived/elevation/` | Future revision-specific local raster files |
 | `manifests/catalog.json` | Regenerable snapshot matching `GET /datasets` |
 
 The [publication helper](../src/local_gis/datasets/publication.py) accepts trusted importer code only. It holds a [session advisory lock](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS) for each region and component. It commits an importing row before starting the builder. The builder receives a transaction and revision ID, must use separate staging names, validate actual contents, and move completed files to unique immutable paths before returning layer metadata. It must leave the transaction open. The catalog checks typed metadata and distinct layer names. Promotion retires the old pointer, selects the new revision and clears the old freshness check in one commit. Partial unique indexes limit each slot to one writer and one published revision. History retains prior rows.
 
-On failure, transactional changes roll back and a safe error is recorded. A lost session releases its lock. An abandoned attempt may still show importing until the next writer takes the lock and records the interruption. Never delete a published file or assume an abandoned file is safe to remove without checking references. Source-specific content checks, file cleanup and import commands belong to later stages.
+On failure, transactional changes roll back and a safe error is recorded. A lost session releases its lock. An abandoned attempt may still show importing until the next writer takes the lock and records the interruption. Never delete a published file or assume an abandoned file is safe to remove without checking references. The OSM workflow below implements these steps for vector data.
 
 PostGIS is authoritative. Migration, load and publication refresh the snapshot after database commits. Writers serialize, flush and fsync a temporary file in the same directory and atomically replace the mirror. Database and filesystem commits are separate. If the mirror is stale or absent, check the bind mount, permissions and free space, then run `docker compose exec -T gis python -m local_gis.cli datasets sync`. A post-commit mirror failure leaves the database revision published. Each deployment needs its own writable root. Do not edit the mirror to change readiness.
+
+## Manual OSM import
+
+Follow the [README commands](../README.md#import-mainland-openstreetmap) from WSL. Only `datasets import europe/portugal/mainland --component osm` requests a real download. With `--dry-run` it reads headers and a tiny checksum. With `--from-local PATH` it never contacts the provider. The API has no import route. No tile, Overpass or external geocoding service is used.
+
+### Provider and terms
+
+On 2026-12-20 the [official Geofabrik page](https://download.geofabrik.de/europe/portugal.html) reported 411 MB, OSM data through 2026-12-19 21:20:56 UTC. A HEAD request to the latest link ended at `portugal-261219.osm.pbf`, 431,410,688 bytes. The [dated MD5 sidecar](https://download.geofabrik.de/europe/portugal/portugal-261219.osm.pbf.md5) reported `c143700ea52c7ebc6c4d483a5b251b11`. Dated files rotate. Use the live plan to resolve the current date and length. These are provider observations. We have not downloaded or independently hashed the full file.
+
+Credit **© OpenStreetMap contributors** and make the [ODbL 1.0 license](https://opendatacommons.org/licenses/odbl/1-0/) clear. Include [the copyright link](https://www.openstreetmap.org/copyright) visibly with digital maps and spell out `https://www.openstreetmap.org/copyright` on printed maps. Consult the [OSMF attribution guidelines](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) and the license's share-alike and database availability obligations before public use or redistribution of adapted databases or produced works. The DGT credit and modifications above are independent. Local mode assumes an OSM snapshot under ODbL.
+
+### Planning and verification
+
+- The plan checks DATA_ROOT free space against three times the source bytes plus 128 MiB for the verified copy, extract and scratch. A separate conservative database allowance is 64 times the source plus 1 GiB for slim tables, final features, spatial indexes, temporary work and WAL. The container cannot measure the DB volume directly. Inspect it using the README command. Existing revisions and backup space are additional. Provision several GiB of RAM for Osmium's node ID tracking and the database. The importer uses two osm2pgsql workers and a 512 MB node cache. These are settings, not measured peak requirements.
+- The downloader resolves the latest HEAD to a dated Portugal URL and uses its matching sidecar. It requires a positive size up to 2 GiB and an exact filename and MD5 match. MD5 checks transfer integrity against the provider over HTTPS. The catalog also records a locally computed SHA-256. Network errors get up to three attempts with one- and two-second backoff, 30-second HTTP timeouts and a 30-minute transfer budget per attempt. Mismatches fail closed. Local mode accepts an optional expected SHA-256. Without it, a computed digest identifies the bytes but cannot confirm their origin.
+- A temporary sibling file is flushed, fsynced, inspected with `osmium fileinfo -e -j --no-crc` and renamed atomically to `raw/osm/<sha256>.osm.pbf`. Sorted, single-version nodes, ways and relations are required. The source date comes from the embedded replication timestamp, falling back to the last object timestamp and then null. No filesystem time is substituted. Public URLs, when applicable, reference the latest and actual dated artifact. The service never publishes the supplied local pathname.
+- Download, disk or input inspection errors before staging leave the catalog unchanged. A matching SHA-256 and profile under the publication lock skip a new attempt unless `--force` is supplied. The profile hashes the Lua file, coverage digest, extraction settings and processing version. Verified matching raw bytes can be reused. A forced refresh creates a new revision. Cached freshness resets on successful publication.
+
+### Extent and relation handling
+
+[Geofabrik describes](https://download.geofabrik.de/technical.html) buffered extract boundaries and complete crossing ways and multipolygons. The importer uses [Osmium smart extraction](https://docs.osmcode.org/osmium/latest/osmium-extract.html) with the coarse WGS84 envelope `-9.8,36.7,-5.95,42.4` around PT1 and `-S types=multipolygon,boundary`. It checks way-node references with `osmium check-refs`. A way needs a selected node or relation reference to be included. No extract can recover objects absent upstream.
+
+The [flex profile](../config/osm-flex.lua) compares member way counts with available lines before assembling selected relation rings, including inner holes. Unassemblable selected geometry is recorded in the revision's `rejected` table and summarized as layer warnings. Nested subrelations are not recursively polygonized. Missing a required layer, invalid output geometries or a failed city/municipality probe blocks promotion. Review warnings before relying on administrative completeness. This is sample validation, not proof of complete coverage.
+
+PostGIS uses the mainland mask buffered by 2,000 m in EPSG:3763 and subdivided for indexed intersection checks. It discards outside features and detached, nonintersecting polygon parts, retaining whole intersecting lines and rings. Context can extend into water or Spain. The supported region never expands. National-scale boundaries may include coastal waters. No routing graph is created.
+
+### Published layers and recovery
+
+The [osm2pgsql flex output](https://osm2pgsql.org/doc/manual.html) runs with `--create --slim --drop` in a new `osm_stage_N` schema. The catalog transaction renames it to `osm_rN`, validates each layer and switches the following stable views and catalog pointer together. Views first appear after a successful import. Revision tables carry GiST geometry indexes and a unique index on `(osm_type, osm_id)`. POIs also have a geography GiST index. Every layer exposes `osm_type` (N/W/R), native `osm_id`, `class`, original nullable `name`, source `admin_level`, full JSONB `tags` including `name:*`, and EPSG:4326 `geom`. One object can serve multiple layers.
+
+| View | Selection |
+| --- | --- |
+| `osm.admin` | Administrative polygons and multipolygons with a source level. [Portuguese conventions](https://wiki.openstreetmap.org/wiki/WikiProject_Portugal/Divis%C3%B5es_Administrativas/Lista_de_Divis%C3%B5es_Administrativas) include district 6, municipality 7 and parish 8. |
+| `osm.places` | Place-tagged nodes and selected way/relation geometries |
+| `osm.pois` | Named amenities, natural features, landmarks and other selected points, lines and areas |
+| `osm.roads` | Highway lines including paths, tracks and streets |
+| `osm.buildings` | Building footprints |
+| `osm.water` | Waterway lines and water, reservoir or riverbank areas |
+| `osm.landcover` | Other land use, parks and selected natural cover such as woodland |
+
+Validation checks nonempty tables, IDs, nonempty valid geometries, SRIDs, spatial indexes and named city/town features within 10 km of Lisbon, Porto and Faro probes. Each probe must be covered by a named level 7 relation. Local inputs must cover all three. Row counts and total table bytes including indexes come from PostGIS. Inspect the active municipalities after import using the default database names.
+
+```bash
+docker compose exec -T db psql -U local_gis -d local_gis -c 'SELECT osm_type,osm_id,name,admin_level,ST_SRID(geom) FROM osm.admin ORDER BY osm_id LIMIT 10;'
+```
+
+Each native process has a four-hour limit. Validation statements have a two-hour limit and promotion waits up to 15 seconds for locks. A normal failure or Ctrl+C rolls back promotion and attempts to remove the new staging schema. A hard kill or DB outage may leave temporary files, a staging schema and an importing row. Confirm no writer is running and retry the command. The lock holder records abandoned attempts as failed. Check `datasets status`, database logs, available disk and memory and the source with `osmium fileinfo` before retrying. Completed revision schemas and verified sources are retained. Cleanup of old or orphaned artifacts is a separate operator decision. Never remove the active revision. Use `datasets sync` after a mirror failure.

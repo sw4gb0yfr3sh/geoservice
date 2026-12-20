@@ -1,6 +1,6 @@
 # Local GIS · mainland Portugal
 
-FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. Prompt 02 includes the supported coverage polygon and revision history. The initial catalog is empty. Source imports, lookups, map rendering and online freshness checks are still pending.
+FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. Terrain imports, lookups, map rendering and online freshness checks remain pending.
 
 ## Start in WSL2
 
@@ -46,6 +46,40 @@ Validation uses local PostGIS. Load is idempotent and accepts only the packaged 
 Under `DATA_ROOT/global/europe/portugal/mainland/`, expect `raw/osm/`, `raw/elevation/`, `staging/`, `derived/elevation/` and `manifests/catalog.json`. PostGIS is authoritative. To regenerate a missing or stale manifest after fixing write permissions or disk space, run `docker compose exec -T gis python -m local_gis.cli datasets sync`. The named PostgreSQL volume remains separate.
 
 **Fonte: Direção-Geral do Território (DGT)**, [CAOP2025 Continente](https://snig.dgterritorio.gov.pt/rndg/srv/api/records/198497815bf647ecaa990c34c42e932e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The coverage mask was reprojected, simplified at 50 m and rounded. It excludes Madeira and the Azores. See [data sources, limits and recovery](docs/data-sources.md) before interpreting points near the border or coast.
+
+## Import mainland OpenStreetMap
+
+Start the stack above. For an offline test with the tiny synthetic OSM source, run the following command first. It converts the XML to PBF, uses the real importer in disposable databases and leaves your catalog unchanged.
+
+```bash
+docker compose exec -T gis python -m pytest -q tests/integration/test_osm.py
+```
+
+Plan a real import. The first command requests only Geofabrik headers and a small dated checksum. The next checks free space on the database volume.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component osm --dry-run
+docker compose exec -T db df -h /var/lib/postgresql/data
+```
+
+The 2026-12-19 snapshot was 431,410,688 bytes. Allow roughly 1.4 GiB of extra geographic storage and 27 GiB of extra database space for that snapshot. These are planning estimates. Check available host space as well as Docker's virtual disk. Full-country resource usage is unmeasured.
+
+**The next command authorizes the full PBF download and local processing.** Run it manually only when ready.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component osm
+docker compose exec -T gis python -m local_gis.cli datasets status europe/portugal/mainland
+```
+
+For offline import, put a trusted Portugal OSM snapshot in `DATA_ROOT/global/europe/portugal/mainland/raw/osm/portugal.osm.pbf`. The path in the command is inside the container.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component osm --from-local /data/global/europe/portugal/mainland/raw/osm/portugal.osm.pbf
+```
+
+Append `--sha256` followed by the expected 64 hexadecimal digits to verify a local file independently. Matching content and profile skip publication. Use `--force` for an intentional rebuild. Consult [source verification, layer definitions and recovery](docs/data-sources.md#manual-osm-import) before a refresh. Previous revisions consume storage.
+
+**© OpenStreetMap contributors** · [ODbL 1.0 and attribution](https://www.openstreetmap.org/copyright). Data supplied via [Geofabrik Portugal](https://download.geofabrik.de/europe/portugal.html) or a local OSM snapshot. Keep visible credit on maps and include `https://www.openstreetmap.org/copyright` for print. The DGT coverage credit above applies separately.
 
 ## Configuration and operations
 

@@ -21,6 +21,11 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       python3-psycopg=3.2.6-1 python3-pytest=8.3.5-2 python3-httpx=0.28.1-1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Manual OSM import tools. Keep this layer separate from the QGIS runtime.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      osmium-tool=1.18.0-1 osm2pgsql=2.1.1+ds-1 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
 RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime

@@ -1,0 +1,96 @@
+"""Validate and promote one osm2pgsql flex schema inside the catalog transaction."""
+
+import psycopg
+from psycopg import sql
+
+from local_gis.datasets.models import REGION, Layer
+from local_gis.datasets.publication import PublicationError
+
+LAYERS = ("admin", "places", "pois", "roads", "buildings", "water", "landcover")
+# A point in each city and a nearby city label, checked independently.
+PROBES = (("Lisboa", -9.14, 38.72), ("Porto", -8.61, 41.15), ("Faro", -7.93, 37.02))
+
+
+def validate_layer(conn: psycopg.Connection, schema: str, name: str) -> Layer:
+    table = sql.Identifier(schema, name)
+    reference = f"{schema}.{name}"
+    rejected, = conn.execute(sql.SQL("""
+        SELECT count(*) FROM {} WHERE layer=%s
+    """).format(sql.Identifier(schema, "rejected")), (name,)).fetchone()
+    warnings = []
+    if rejected:
+        warnings.append(f"{rejected} selected geometries could not be assembled and were omitted.")
+
+    # Use the subdivided mask as an indexed lookup. Preserve whole crossing features,
+    # including their off-mask vertices. Discard detached offshore polygon components.
+    conn.execute(sql.SQL("""
+        DELETE FROM {} AS f WHERE NOT EXISTS (
+            SELECT FROM context_mask m WHERE ST_Intersects(m.geom,f.geom)
+        )
+    """).format(table))
+    conn.execute(sql.SQL("""
+        UPDATE {} AS f SET geom = (
+            SELECT ST_Multi(ST_Collect(d.geom)) FROM ST_Dump(f.geom) d
+            WHERE EXISTS (SELECT FROM context_mask m WHERE ST_Intersects(m.geom,d.geom))
+        ) WHERE ST_NumGeometries(f.geom) > 1
+    """).format(table))
+    records, invalid = conn.execute(sql.SQL("""
+        SELECT count(*), count(*) FILTER (WHERE geom IS NULL OR ST_IsEmpty(geom)
+            OR ST_SRID(geom) <> 4326 OR NOT ST_IsValid(geom)
+            OR osm_type NOT IN ('N','W','R') OR osm_id <= 0 OR class = '')
+        FROM {}
+    """).format(table)).fetchone()
+    if not records or invalid:
+        raise PublicationError(f"OSM {name} has {records} rows, {invalid} invalid. Check PBF completeness.")
+    indexed, = conn.execute("""
+        SELECT EXISTS (
+            SELECT FROM pg_index i JOIN pg_class x ON x.oid=i.indexrelid
+            JOIN pg_am a ON a.oid=x.relam
+            JOIN pg_attribute c ON c.attrelid=i.indrelid AND c.attnum=i.indkey[0]
+            WHERE i.indrelid=%s::regclass AND i.indisvalid AND a.amname='gist' AND c.attname='geom'
+        )
+    """, (reference,)).fetchone()
+    if not indexed:
+        raise PublicationError(f"Missing spatial index for {name}. Check the flex profile.")
+    conn.execute(sql.SQL("CREATE UNIQUE INDEX ON {} (osm_type,osm_id)").format(table))
+    if name == "admin":
+        conn.execute(sql.SQL("CREATE INDEX ON {} (admin_level)").format(table))
+    if name == "pois":
+        conn.execute(sql.SQL("CREATE INDEX ON {} USING gist ((geom::geography))").format(table))
+    conn.execute(sql.SQL("ANALYZE {}").format(table))
+    size, = conn.execute("SELECT pg_total_relation_size(%s::regclass)", (reference,)).fetchone()
+    return Layer(name=name, table=reference, records=records, srid=4326,
+                 size_bytes=size, warnings=warnings)
+
+
+def promote(conn: psycopg.Connection, staging: str, revision: int) -> list[Layer]:
+    schema = f"osm_r{revision}"
+    conn.execute("SET LOCAL statement_timeout = '2h'")
+    conn.execute("SET LOCAL lock_timeout = '15s'")
+    conn.execute(sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(
+        sql.Identifier(staging), sql.Identifier(schema)))
+    conn.execute("""
+        CREATE TEMP TABLE context_mask ON COMMIT DROP AS
+        SELECT ST_Subdivide(ST_Transform(ST_Buffer(ST_Transform(coverage,3763),2000),4326),128) geom
+        FROM regions WHERE region_id=%s
+    """, (REGION,))
+    conn.execute("CREATE INDEX ON context_mask USING gist(geom)")
+    conn.execute("ANALYZE context_mask")
+    layers = [validate_layer(conn, schema, name) for name in LAYERS]
+    for city, lon, lat in PROBES:
+        passed, = conn.execute(sql.SQL("""
+            WITH probe AS (SELECT ST_Point(%s,%s,4326) p)
+            SELECT EXISTS (SELECT FROM {} a, probe
+                WHERE a.osm_type='R' AND a.admin_level='7' AND a.name IS NOT NULL
+                  AND ST_Covers(a.geom,p))
+              AND EXISTS (SELECT FROM {} l, probe WHERE l.name=%s
+                  AND l.class IN ('city','town') AND ST_DWithin(l.geom::geography,p::geography,10000))
+        """).format(sql.Identifier(schema, "admin"), sql.Identifier(schema, "places")),
+            (lon, lat, city)).fetchone()
+        if not passed:
+            raise PublicationError(f"Missing {city} place or municipality relation. Check mainland coverage.")
+    # Switch all consumers and the catalog pointer together. Keep the prior schema intact.
+    for name in LAYERS:
+        conn.execute(sql.SQL("CREATE OR REPLACE VIEW {} AS SELECT * FROM {}").format(
+            sql.Identifier("osm", name), sql.Identifier(schema, name)))
+    return layers

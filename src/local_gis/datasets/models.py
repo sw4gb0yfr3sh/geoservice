@@ -43,6 +43,9 @@ class Source(Model):
     attribution: Text
     version: Text
     source_date: date | None = None
+    data_timestamp: datetime | None = None
+    provider_md5: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")] | None = None
+    import_profile: Digest | None = None
     urls: list[Text] = Field(default_factory=list)
     sha256: Digest
     source_bytes: Count
@@ -69,6 +72,7 @@ class Layer(Model):
     srid: Literal[4326, 3763]
     records: Count | None = None
     size_bytes: Count | None = None
+    warnings: list[Text] = Field(default_factory=list)
     resolution_m: Annotated[float, Field(gt=0)] | None = None
     base_interval_m: Annotated[int, Field(gt=0, strict=True)] | None = None
 

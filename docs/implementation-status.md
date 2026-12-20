@@ -68,3 +68,31 @@ Implemented the coverage and inventory stage. The working Compose project remain
 ### Limits and next stage
 
 CI was edited and its checks exercised locally. No hosted Actions run was observed. A killed writer can leave an importing row until the next writer takes the lock. The database and mirror recover independently. A real importer must validate content and stage immutable artifacts before publication. No OSM PBF, DEM or contour acquisition, source freshness fetch or consumer endpoint was implemented here. Prompt 03 is pending. Full-data acceptance remains outstanding.
+
+## Prompt 03 · 2026-12-20
+
+Implemented manual OSM acquisition and publication. The working service remains healthy on loopback port 8000, schema `003_osm.sql`, with zero dataset revisions and geographic readiness false. Only the isolated verification project held synthetic geography. **Full Portugal download and import are outstanding.**
+
+### Implementation
+
+- Added pinned [osmium-tool 1.18.0-1](https://packages.debian.org/trixie/osmium-tool) and [osm2pgsql 2.1.1+ds-1](https://packages.debian.org/trixie/osm2pgsql) to the service image. Verified Osmium 1.18.0, osm2pgsql 2.1.1, libosmium 2.22.0, Lua 5.3.6, PostgreSQL 17.12 and PostGIS 3.7.0. Docker packaging and Git exclusions allow the small synthetic XML fixture.
+- Added `config/osm-flex.lua`, `migrations/003_osm.sql`, CLI options and `src/local_gis/datasets/osm*.py`. The catalog models and publication lock now support processing fingerprints, matching-revision skips, provider checksums, timestamps, layer warnings and safe failure messages. Updated the README, source and API guides. Tests share a disposable database fixture in `tests/integration/conftest.py`.
+- Used the [Geofabrik Portugal page](https://download.geofabrik.de/europe/portugal.html), dated PBF headers and MD5 sidecar. Verified the provider polygon SHA-256 remained `b6eac12ed0d04d87c0371289d2f9b95365cafce0ee94fefd01b5ecc33a52e5bb`. The extraction includes Madeira and the Azores. Smart extraction plus the DGT mainland mask with 2 km of rendering context retains intersecting geometry. Supported coverage remains unbuffered. [Data-source notes](data-sources.md#manual-osm-import) document attribution, the seven layers, validation gates, staging, rollback and limits.
+
+### Local verification
+
+| Command or exercise | Result |
+| --- | --- |
+| `docker compose exec -T gis python -m pytest -q` before edits | 37 passed. |
+| `docker compose config -q`, `docker compose up --build --wait --wait-timeout 120`, `bash tests/smoke.sh` | Passed. Existing 001 and 002 timestamps unchanged. The OSM schema is initially empty. |
+| `docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component osm --dry-run` | Live metadata only. Dated 2026-12-19, 431,410,688 bytes, provider MD5 `c143700ea52c7ebc6c4d483a5b251b11`. Estimated 1,362 MiB additional files and 27,355 MiB additional PostGIS space. `docker compose exec -T db df -h /var/lib/postgresql/data` checked the separate volume. |
+| `docker compose exec -T gis python -m pytest -q` after rebuild | 50 passed, zero skipped. Separate `tests/unit` run passed 38 tests. HTTP body, failure and retry tests used local mock transport. Osmium, osm2pgsql, Lua, PostGIS and API comparisons used actual service software. |
+| `docker compose exec -T gis python -m pytest -q tests/integration/test_osm.py` | All three OSM integration tests passed with external egress blocked. Covered XML-to-PBF conversion, synthetic provider transfer, local import, IDs, diacritics, language tags, polygon holes, detached island exclusion, complete crossing way, out-of-mask mainland bbox point, geometry/index checks, missing outer member, malformed PBF, checksum, repeat/force, rollback after view replacement, manifest, inventory and health. |
+| Separate Compose project with an internal-only network, fresh named volume and temporary bind mount | `osmium cat tests/fixtures/mainland.osm.xml -o /data/fixture.osm.pbf`, then `python -m local_gis.cli datasets import europe/portugal/mainland --component osm --from-local /data/fixture.osm.pbf` inside GIS. 1,028-byte fixture, 4.408 s elapsed for the first CLI import. Published 3 administrative areas, 3 places, 2 POIs, 2 roads, 1 building, 2 water features and 1 land-cover feature. Repeat skipped revision creation. |
+| Disposable project `docker compose down` and `docker compose up --no-build --wait --wait-timeout 90` | Complete API inventory digest persisted, manifest matched, health stayed ready, and SQL returned the three level 7 relations with SRID 4326. Removed only this test project, volume and temporary files. |
+
+An initial development bind-mount test used the old migrations and failed to find schema `osm`. Including the new migration resolved this. The packaged rebuild and fresh-volume checks passed. Hosted CI was not run.
+
+### Operator handoff
+
+The [README](../README.md#import-mainland-openstreetmap) includes the dry run, storage check, offline option, refresh flags and the manual bulk command. Once storage and memory are available, the operator can run `docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component osm` and inspect `datasets status europe/portugal/mainland`. Record full-country storage, runtime, counts, warnings and geographic checks separately. The actual bulk transfer, real relation completeness, country-scale resource requirements and full-data acceptance remain unverified. A hard kill can leave staging artifacts. No terrain, freshness fetch, reverse-geocoding or rendering work was started.

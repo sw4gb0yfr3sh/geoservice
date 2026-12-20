@@ -53,3 +53,5 @@ logs/
 *.backup
 *.sql
 !migrations/*.sql
+
+!tests/fixtures/*.osm.xml

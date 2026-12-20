@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic objects and IDs for import tests. Small squares around three city probes. -->
+<osm version="0.6" generator="local-gis-test">
+  <node id="1" lat="38.72" lon="-9.14" version="1" timestamp="2025-01-02T03:04:05Z"><tag k="place" v="city"/><tag k="name" v="Lisboa"/><tag k="name:en" v="Lisbon"/></node>
+  <node id="2" lat="41.15" lon="-8.61"><tag k="place" v="city"/><tag k="name" v="Porto"/></node>
+  <node id="3" lat="37.02" lon="-7.93"><tag k="place" v="city"/><tag k="name" v="Faro"/></node>
+  <node id="4" lat="38.721" lon="-9.139"><tag k="amenity" v="cafe"/><tag k="name" v="Café do Teste"/><tag k="name:en" v="Test Cafe"/></node>
+  <node id="5" lat="38.725" lon="-9.14"><tag k="natural" v="peak"/><tag k="name" v="Monte Sintético"/></node>
+  <node id="6" lat="32.65" lon="-16.91"><tag k="place" v="city"/><tag k="name" v="Island A"/></node>
+  <node id="7" lat="37.74" lon="-25.67"><tag k="place" v="city"/><tag k="name" v="Island B"/></node>
+  <node id="8" lat="38.88" lon="-6.97"><tag k="place" v="town"/><tag k="name" v="Outside mask"/></node>
+  <node id="9" lat="38.72" lon="-10.1"/>
+  <node id="10" lat="38.70" lon="-9.16"/><node id="11" lat="38.70" lon="-9.12"/>
+  <node id="12" lat="38.74" lon="-9.12"/><node id="13" lat="38.74" lon="-9.16"/>
+  <node id="14" lat="38.73" lon="-9.15"/><node id="15" lat="38.73" lon="-9.145"/>
+  <node id="16" lat="38.735" lon="-9.145"/><node id="17" lat="38.735" lon="-9.15"/>
+  <node id="18" lat="41.14" lon="-8.62"/><node id="19" lat="41.14" lon="-8.60"/>
+  <node id="20" lat="41.16" lon="-8.60"/><node id="21" lat="41.16" lon="-8.62"/>
+  <node id="22" lat="37.01" lon="-7.94"/><node id="23" lat="37.01" lon="-7.92"/>
+  <node id="24" lat="37.03" lon="-7.92"/><node id="25" lat="37.03" lon="-7.94"/>
+  <node id="26" lat="32.66" lon="-16.91"/><node id="27" lat="32.65" lon="-16.90"/>
+  <way id="101"><nd ref="10"/><nd ref="11"/><nd ref="12"/></way>
+  <way id="102"><nd ref="12"/><nd ref="13"/><nd ref="10"/></way>
+  <way id="103"><nd ref="14"/><nd ref="15"/><nd ref="16"/><nd ref="17"/><nd ref="14"/></way>
+  <way id="104"><nd ref="1"/><nd ref="4"/><tag k="highway" v="residential"/><tag k="name" v="Rua Teste"/></way>
+  <way id="105"><nd ref="1"/><nd ref="9"/><tag k="highway" v="path"/><tag k="surface" v="gravel"/></way>
+  <way id="106"><nd ref="4"/><nd ref="5"/><nd ref="1"/><nd ref="4"/><tag k="building" v="yes"/></way>
+  <way id="107"><nd ref="10"/><nd ref="11"/><tag k="waterway" v="stream"/></way>
+  <way id="108"><nd ref="14"/><nd ref="15"/><nd ref="16"/><nd ref="14"/><tag k="natural" v="water"/><tag k="water" v="pond"/><tag k="waterway" v="canal"/></way>
+  <way id="109"><nd ref="18"/><nd ref="19"/><nd ref="20"/><nd ref="21"/><nd ref="18"/></way>
+  <way id="110"><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="25"/><nd ref="22"/></way>
+  <way id="111"><nd ref="6"/><nd ref="26"/><nd ref="27"/><nd ref="6"/></way>
+  <relation id="201">
+    <member type="way" ref="101" role="outer"/><member type="way" ref="102" role="outer"/>
+    <member type="way" ref="103" role="inner"/>
+    <tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="7"/>
+    <tag k="name" v="Município Teste"/>
+  </relation>
+  <!-- A detached island outer must be excluded after whole-relation extraction. -->
+  <relation id="202"><member type="way" ref="111" role="outer"/><member type="way" ref="103" role="outer"/><tag k="type" v="multipolygon"/><tag k="landuse" v="forest"/></relation>
+  <relation id="203"><member type="way" ref="109" role="outer"/><tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="7"/><tag k="name" v="Norte Teste"/></relation>
+  <relation id="204"><member type="way" ref="110" role="outer"/><tag k="type" v="multipolygon"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="7"/><tag k="name" v="Sul Teste"/></relation>
+</osm>
