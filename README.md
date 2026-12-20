@@ -1,6 +1,6 @@
 # Local GIS · mainland Portugal
 
-Prompt 01 provides the platform. FastAPI checks a local PostgreSQL/PostGIS database and serves interactive documentation. There are no geographic datasets, imports, lookups or map endpoints yet.
+FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. Prompt 02 includes the supported coverage polygon and revision history. The initial catalog is empty. Source imports, lookups, map rendering and online freshness checks are still pending.
 
 ## Start in WSL2
 
@@ -25,8 +25,27 @@ The first build needs internet for images, Debian packages and documentation ass
 
 Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) or [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) from Windows. Only IPv4 loopback is published. PostgreSQL stays on the Compose network.
 
-- **HTTP 200** with `status: ok` and `ready: false` means the platform works and geographic data is unavailable. This is expected throughout Prompt 01.
+- **HTTP 200** with `status: ok` and `ready: false` means the platform works and geographic data is unavailable. This is expected on first start. Basic geographic readiness requires a published OSM revision. Check individual terrain components separately.
 - **HTTP 503** with `database_unavailable` means check the database container and credentials. For `schema_unavailable`, check migration history and PostGIS. Run `docker compose exec gis python -m local_gis.db.migrate` to apply pending files. Health only reads the database.
+
+## Inspect coverage and inventory
+
+Startup applies pending migrations, checks the packaged region, creates the geographic directories and refreshes the manifest. The only configured region is `europe/portugal/mainland`. No source acquisition runs on startup.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli regions validate
+docker compose exec -T gis python -m local_gis.cli regions load
+docker compose exec -T gis python -m local_gis.cli datasets list
+docker compose exec -T gis python -m local_gis.cli datasets list --json
+docker compose exec -T gis python -m local_gis.cli datasets status europe/portugal/mainland
+curl -fsS http://127.0.0.1:8000/datasets
+```
+
+Validation uses local PostGIS. Load is idempotent and accepts only the packaged definition. On an empty system OSM, DEM, contours and optional hillshade show `absent`, `not_checked` and no revision. The **Usable** column reflects the published revision. A failed refresh can leave an earlier revision usable. See the [API contract and examples](docs/api.md).
+
+Under `DATA_ROOT/global/europe/portugal/mainland/`, expect `raw/osm/`, `raw/elevation/`, `staging/`, `derived/elevation/` and `manifests/catalog.json`. PostGIS is authoritative. To regenerate a missing or stale manifest after fixing write permissions or disk space, run `docker compose exec -T gis python -m local_gis.cli datasets sync`. The named PostgreSQL volume remains separate.
+
+**Fonte: Direção-Geral do Território (DGT)**, [CAOP2025 Continente](https://snig.dgterritorio.gov.pt/rndg/srv/api/records/198497815bf647ecaa990c34c42e932e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The coverage mask was reprojected, simplified at 50 m and rounded. It excludes Madeira and the Azores. See [data sources, limits and recovery](docs/data-sources.md) before interpreting points near the border or coast.
 
 ## Configuration and operations
 
@@ -52,6 +71,6 @@ docker compose exec -T gis python -m local_gis.qgis_smoke
 docker compose exec -T db psql -U local_gis -d local_gis -c 'SELECT version(), PostGIS_Full_Version();'
 ```
 
-The SQL example assumes default names. The smoke script checks the published address, live docs, assets, health and Git exclusions. Pytest runs unit and real database and offscreen subprocess tests. For unit tests alone after building, use `docker compose run --rm --no-deps gis python -m pytest -q tests/unit`.
+The SQL example assumes default names. The smoke script checks the published address, live docs, assets, health and Git exclusions. Pytest runs unit, real database and offscreen subprocess tests. Catalog publication tests create and drop randomly named temporary databases using the Compose bootstrap role. They use separate temporary roots. For unit tests alone after building, use `docker compose run --rm --no-deps gis python -m pytest -q tests/unit`.
 
 See [architecture and dependency sources](docs/architecture.md) and [verification record](docs/implementation-status.md).

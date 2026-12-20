@@ -1,0 +1,14 @@
+id: europe/portugal/mainland
+name: Mainland Portugal
+country_code: PT
+coverage:
+  version: CAOP2025-50m-v1
+  provider: Direção-Geral do Território (DGT)
+  source_url: https://ogcapi.dgterritorio.gov.pt/collections/nuts1/items/1?f=json
+  source_sha256: 646b2c60079d2dd47ab93ca1f08ea3c63877ff4a5485b06fb10d147df7de1add
+  license: CC BY 4.0
+  license_url: https://creativecommons.org/licenses/by/4.0/
+  attribution: "Fonte: Direção-Geral do Território (DGT), CAOP2025 Continente, CC BY 4.0. Simplified at 50 m, reprojected and rounded."
+  file: portugal-mainland.geojson
+  sha256: 76eacda09cd6054d4ec1fb38a25c561cddd687a4334373f53918335cad986dee
+  srid: 4326

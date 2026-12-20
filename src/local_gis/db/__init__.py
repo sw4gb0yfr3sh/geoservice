@@ -22,7 +22,7 @@ def connect(settings: Settings) -> psycopg.Connection:
         user=settings.db_user,
         password=settings.db_password.get_secret_value(),
         connect_timeout=timeout,
-        options=f"-c statement_timeout={timeout * 1000}",
+        options=f"-c statement_timeout={timeout * 1000} -c timezone=UTC",
     )
 
 

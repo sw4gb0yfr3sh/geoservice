@@ -20,10 +20,10 @@ def test_migrations_and_health():
         assert conn.execute("SELECT * FROM public.schema_migrations ORDER BY name").fetchall() == original
     response = TestClient(create_app(settings)).get("/health")
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok", "database": "connected", "schema_version": original[-1][0],
-        "postgis_version": postgis, "ready": False, "reason": "no_geographic_data",
-    }
+    body = response.json()
+    assert body["status"] == "ok" and body["database"] == "connected"
+    assert body["schema_version"] == original[-1][0] and body["postgis_version"] == postgis
+    assert body["ready"] == next(c["ready"] for c in body["components"] if c["component"] == "osm")
 
 
 def test_incompatible_history_rolls_back():
@@ -39,6 +39,7 @@ def test_incompatible_history_rolls_back():
 
 def test_refused_connection():
     settings = Settings(db_host="127.0.0.1", db_port=1, db_timeout_seconds=2)
-    response = TestClient(create_app(settings)).get("/health")
-    assert response.status_code == 503
-    assert response.json()["code"] == "database_unavailable"
+    for path in ("/health", "/datasets"):
+        response = TestClient(create_app(settings)).get(path)
+        assert response.status_code == 503
+        assert response.json()["code"] == "database_unavailable"

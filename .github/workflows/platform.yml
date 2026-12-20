@@ -13,7 +13,8 @@ jobs:
           persist-credentials: false
       - name: Start clean platform
         run: |
-          mkdir -p data
+          # The service writes manifests as UID 1000, which can differ from the runner.
+          sudo install -d -o 1000 -g 1000 -m 0755 data
           umask 077
           sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env.example > .env
           docker compose config -q
@@ -28,8 +29,12 @@ jobs:
             docker compose exec -T db psql -U local_gis -d local_gis -Atc 'SELECT min(applied_at) FROM public.schema_migrations'
           }
           before=$(stamp)
+          manifest=data/global/europe/portugal/mainland/manifests/catalog.json
+          docker compose exec -T gis python -m local_gis.cli datasets list --json | sudo cmp - "$manifest"
+          original=$(curl -fsS http://127.0.0.1:8000/datasets)
           docker compose down
           docker compose up --wait --wait-timeout 120
+          test "$original" = "$(curl -fsS http://127.0.0.1:8000/datasets)"
           test -n "$before" && test "$before" = "$(stamp)"
           bash tests/smoke.sh
       - if: failure()

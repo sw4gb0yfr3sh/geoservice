@@ -20,7 +20,7 @@ def main() -> None:
     try:
         migrate(settings)
     except (psycopg.Error, SchemaError, OSError) as exc:
-        logging.error("Migration failed (%s). Check DB and rerun migrations.", type(exc).__name__)
+        logging.error("Startup check failed (%s). Check DB, configuration and DATA_ROOT, then rerun migrations.", type(exc).__name__)
     else:
         logging.info("Platform schema verified")
     uvicorn.run(

@@ -17,7 +17,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       python3-qgis=3.40.6+dfsg-1 qgis-providers=3.40.6+dfsg-1 \
       python3-pyqt5=5.15.11+dfsg-2 python3-gdal=3.10.3+dfsg-1 \
       python3-fastapi=0.115.11-4 python3-uvicorn=0.32.0-3 \
-      python3-pydantic=2.10.6-2 python3-pydantic-settings=2.8.1-2 \
+      python3-yaml=6.0.2-1+b2 python3-pydantic=2.10.6-2 python3-pydantic-settings=2.8.1-2 \
       python3-psycopg=3.2.6-1 python3-pytest=8.3.5-2 python3-httpx=0.28.1-1 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -28,6 +28,7 @@ WORKDIR /app
 COPY --from=docs /assets /app/assets
 COPY src/ src/
 COPY migrations/ migrations/
+COPY config/ config/
 COPY tests/ tests/
 COPY pyproject.toml .
 USER gis

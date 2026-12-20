@@ -5,6 +5,8 @@ import logging
 import psycopg
 
 from local_gis.config import Settings
+from local_gis.datasets.region import load_region
+from local_gis.datasets.storage import sync_manifest
 from local_gis.db import SchemaError, applied, check_schema, connect, scripts
 
 
@@ -25,12 +27,14 @@ def migrate(settings: Settings) -> None:
             conn.execute(path.read_text(encoding="utf-8"))
             conn.execute("INSERT INTO public.schema_migrations (name) VALUES (%s)", (path.name,))
         check_schema(conn)
+        load_region(conn)
+    sync_manifest(settings)
 
 
 if __name__ == "__main__":
     try:
         migrate(Settings())
     except (ValueError, psycopg.Error, SchemaError, OSError) as exc:
-        logging.error("Migration failed (%s). Check configuration, DB and SQL history.", type(exc).__name__)
+        logging.error("Migration failed (%s). Check configuration, DB, SQL history and DATA_ROOT.", type(exc).__name__)
         raise SystemExit(1) from None
     print("Schema is current.")

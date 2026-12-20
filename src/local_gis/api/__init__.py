@@ -10,10 +10,12 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.exceptions import HTTPException
 
 from local_gis.config import Settings
+from local_gis.datasets.catalog import inventory
+from local_gis.datasets.models import Component, ComponentStatus, Inventory
 from local_gis.db import SchemaError, check_schema, connect
 
 log = logging.getLogger(__name__)
@@ -26,8 +28,11 @@ class Health(BaseModel):
     database: Literal["connected"] = "connected"
     schema_version: str
     postgis_version: str
-    ready: Literal[False] = False
-    reason: Literal["no_geographic_data"] = "no_geographic_data"
+    ready: bool
+    reason: Literal["no_geographic_data", "osm_unavailable"] | None
+    region: str
+    components: list[ComponentStatus]
+    degraded: list[Component]
 
 
 class Error(BaseModel):
@@ -43,7 +48,7 @@ class Unavailable(Error):
 
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="Local GIS", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Local GIS", version="0.2.0", docs_url=None, redoc_url=None)
     app.mount("/assets", StaticFiles(directory=ASSETS, check_dir=False), name="assets")
 
     @app.get("/docs", include_in_schema=False)
@@ -78,13 +83,13 @@ def create_app(settings: Settings) -> FastAPI:
         error = Error(code="internal_error", message="Check the service logs and retry.")
         return JSONResponse(error.model_dump(), status_code=500)
 
-    @app.get("/health", responses={503: {"model": Unavailable}, 500: {"model": Error}})
-    def health() -> Health:
-        """Check local PostGIS and migration history. Geographic readiness is separate."""
+    def read_catalog() -> tuple[str, str, Inventory] | JSONResponse:
         try:
             with connect(settings) as conn:
+                conn.execute("SET TRANSACTION READ ONLY")
                 revision, version = check_schema(conn)
-        except (SchemaError, psycopg.ProgrammingError) as exc:
+                return revision, version, inventory(conn)
+        except (SchemaError, ValidationError, psycopg.ProgrammingError) as exc:
             log.warning("Schema check failed (%s)", type(exc).__name__)
             failure = Unavailable(
                 code="schema_unavailable", database="connected",
@@ -96,8 +101,38 @@ def create_app(settings: Settings) -> FastAPI:
                 code="database_unavailable", database="unavailable",
                 message="Check the db service, credentials and connection settings.",
             )
-        else:
-            return Health(schema_version=revision, postgis_version=version)
         return JSONResponse(failure.model_dump(), status_code=503)
+
+    errors = {503: {"model": Unavailable}, 500: {"model": Error}}
+
+    @app.get("/health", responses=errors)
+    def health() -> Health:
+        """Local health. Ready requires published OSM. Freshness uses the cached check only."""
+        result = read_catalog()
+        if isinstance(result, JSONResponse):
+            return result
+        revision, version, catalog = result
+        region = catalog.regions[0]
+        available = {d.component for d in region.datasets if d.ready}
+        ready = "osm" in available
+        reason = None
+        if not ready:
+            reason = "osm_unavailable" if available else "no_geographic_data"
+        return Health(
+            schema_version=revision, postgis_version=version, region=region.id,
+            ready=ready, reason=reason, components=region.datasets,
+            degraded=[d.component for d in region.datasets if not d.ready or d.state != "ready"],
+        )
+
+    @app.get("/datasets", responses=errors)
+    def datasets() -> Inventory:
+        """Configured coverage and components. State describes the latest attempt.
+        Ready means an active revision exists, even during or after a failed refresh.
+        Storage paths are relative to the data root. Bounding boxes use WGS84 west/south/east/north.
+        """
+        result = read_catalog()
+        if isinstance(result, JSONResponse):
+            return result
+        return result[2]
 
     return app

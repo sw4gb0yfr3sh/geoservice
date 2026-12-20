@@ -3,3 +3,7 @@
 !migrations/*.sql
 !tests/**/*.py
 !pyproject.toml
+
+!config/regions/*.yaml
+!config/regions/*.geojson
+!tests/fixtures/*.json

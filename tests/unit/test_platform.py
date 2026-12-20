@@ -43,8 +43,9 @@ def test_db_errors_do_not_echo_inputs(monkeypatch, caplog):
 def test_public_contract():
     client = TestClient(api.create_app(Settings(db_password="test")))
     paths = client.get("/openapi.json").json()["paths"]
-    assert list(paths) == ["/health"]
-    assert {"200", "503"} <= paths["/health"]["get"]["responses"].keys()
+    assert set(paths) == {"/health", "/datasets"}
+    for path in paths:
+        assert {"200", "503", "500"} <= paths[path]["get"]["responses"].keys()
     assert client.post("/health").json()["code"] == "method_not_allowed"
     assert client.get("/missing").json()["code"] == "not_found"
     for path in ("/docs", "/redoc"):

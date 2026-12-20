@@ -23,7 +23,11 @@ def get(path):
 
 health = json.loads(get("/health"))
 print(health)
-assert health["status"] == "ok" and health["ready"] is False
+assert health["status"] == "ok"
+region, = json.loads(get("/datasets"))["regions"]
+assert region["id"] == health["region"] == "europe/portugal/mainland"
+assert health["ready"] == next(d["ready"] for d in region["datasets"] if d["component"] == "osm")
+assert "/datasets" in json.loads(get("/openapi.json"))["paths"]
 assert health["postgis_version"] and health["schema_version"]
 assert "/health" in json.loads(get("/openapi.json"))["paths"]
 for page, script in [("/docs", "/assets/swagger-ui-bundle.js"),
