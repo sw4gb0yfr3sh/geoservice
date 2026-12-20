@@ -1,6 +1,7 @@
 """Read the active revision and latest attempt in a single database snapshot."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import get_args
 
 import psycopg
@@ -19,13 +20,26 @@ def packaged_region():
     return read_definition()[0]
 
 
-def inventory(conn: psycopg.Connection) -> Inventory:
+def artifact_present(base: Path, layer) -> bool:
+    path = base / layer.file
+    try:
+        return (path.resolve() == path and path.is_file()
+                and path.stat().st_size == layer.size_bytes)
+    except OSError:
+        return False
+
+
+def inventory(conn: psycopg.Connection, data_root: Path | None = None) -> Inventory:
     with conn.cursor(row_factory=dict_row) as cursor:
         rows = cursor.execute("""
             SELECT r.region_id, r.name, r.country_code, r.provenance,
                    ARRAY[ST_XMin(r.coverage), ST_YMin(r.coverage),
                          ST_XMax(r.coverage), ST_YMax(r.coverage)] AS bbox,
                    d.component, d.freshness, d.checked_at,
+                   CASE WHEN d.component='contours' THEN
+                       to_regclass(a.layers->0->>'table') IS NOT NULL AND
+                       to_regclass('terrain.contours') IS NOT NULL
+                   ELSE true END AS relations_present,
                    a.revision_id, a.source, a.layers, a.finished_at AS imported_at,
                    last.revision_id AS attempt_id, last.state, last.error,
                    last.started_at, last.finished_at
@@ -56,10 +70,26 @@ def inventory(conn: psycopg.Connection) -> Inventory:
         if latest and latest.state == "ready" and latest.revision_id != row["revision_id"]:
             raise SchemaError("Latest successful revision is unpublished")
         datasets.append(Dataset(
-            component=row["component"], ready=active is not None,
+            component=row["component"], ready=active is not None and row["relations_present"],
             state=latest.state if latest else "absent", latest_attempt=latest,
             freshness=row["freshness"], checked_at=row["checked_at"], active=active,
         ))
+    if data_root is None:
+        from local_gis.config import Settings
+        data_root = Settings().data_root
+    base = data_root.resolve() / "global" / REGION
+    by_name = {item.component: item for item in datasets}
+    dem = by_name["dem"]
+    for item in datasets:
+        if not item.active:
+            continue
+        if any(layer.file and not artifact_present(base, layer) for layer in item.active.layers):
+            item.ready = False
+        if item.component in ("contours", "hillshade"):
+            if not dem.ready or item.active.source.parent_revision != dem.active.revision_id:
+                item.ready = False
+            if not item.ready and item.freshness == "current":
+                item.freshness = "unknown"
     region = Region(
         id=REGION, name=rows[0]["name"], country_code=rows[0]["country_code"],
         coverage=rows[0]["provenance"], bbox=rows[0]["bbox"],

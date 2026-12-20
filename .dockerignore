@@ -8,4 +8,5 @@
 !config/regions/*.geojson
 !tests/fixtures/*.json
 !config/osm-flex.lua
+!config/glo30.json
 !tests/fixtures/*.osm.xml

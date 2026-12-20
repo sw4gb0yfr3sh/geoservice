@@ -35,8 +35,10 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
         conn.autocommit = True
         key = (REGION, component)
         # Session lock survives commits, and releases even on a killed connection.
+        # Serialize the DEM and all of its dependants across their entire builds.
+        lock_group = component if component == "osm" else "terrain"
         acquired, = conn.execute(
-            "SELECT pg_try_advisory_lock(71342103, hashtext(%s))", (f"{REGION}/{component}",)
+            "SELECT pg_try_advisory_lock(71342103, hashtext(%s))", (f"{REGION}/{lock_group}",)
         ).fetchone()
         if not acquired:
             raise RuntimeError("Import already running for this component")
@@ -46,6 +48,12 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     error='Previous importer disconnected. Inspect abandoned staging files.'
                 WHERE region_id=%s AND component=%s AND state='importing'
             """, key)
+            derived = component in ("contours", "hillshade")
+            if derived and not conn.execute("""
+                SELECT 1 FROM dataset_revisions WHERE region_id=%s AND component='dem'
+                    AND published AND revision_id=%s
+            """, (REGION, source.parent_revision)).fetchone():
+                raise PublicationError("DEM changed. Retry against the current revision.")
             # Recover abandoned attempts even when this invocation is a no-op.
             duplicate = skip_matching and conn.execute("""
                 SELECT 1 FROM dataset_revisions WHERE region_id=%s AND component=%s AND published
@@ -80,6 +88,18 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     UPDATE datasets SET freshness='not_checked', checked_at=NULL
                     WHERE region_id=%s AND component=%s
                 """, key)
+                if component == "dem":
+                    conn.execute("""
+                        UPDATE datasets d SET freshness='newer_available', checked_at=clock_timestamp()
+                        WHERE region_id=%s AND component IN ('contours','hillshade')
+                          AND EXISTS (SELECT FROM dataset_revisions a WHERE a.region_id=d.region_id
+                                      AND a.component=d.component AND a.published)
+                    """, (REGION,))
+                elif derived:
+                    conn.execute("""
+                        UPDATE datasets SET freshness='current', checked_at=clock_timestamp()
+                        WHERE region_id=%s AND component=%s
+                    """, key)
         except BaseException as exc:
             # Never persist arbitrary exception text (paths, credentials, etc.).
             if not conn.closed:

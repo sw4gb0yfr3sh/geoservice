@@ -27,7 +27,7 @@ def sync_manifest(settings: Settings) -> Path:
     with connect(settings) as conn:
         # Serialize writers before taking a fresh READ COMMITTED snapshot.
         conn.execute("SELECT pg_advisory_xact_lock(71342102)")
-        snapshot = inventory(conn).model_dump_json(indent=2)
+        snapshot = inventory(conn, settings.data_root).model_dump_json(indent=2)
         directory = layout(settings.data_root) / "manifests"
         target = directory / "catalog.json"
         with NamedTemporaryFile(dir=directory, delete=False) as handle:

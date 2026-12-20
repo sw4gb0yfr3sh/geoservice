@@ -88,7 +88,7 @@ def create_app(settings: Settings) -> FastAPI:
             with connect(settings) as conn:
                 conn.execute("SET TRANSACTION READ ONLY")
                 revision, version = check_schema(conn)
-                return revision, version, inventory(conn)
+                return revision, version, inventory(conn, settings.data_root)
         except (SchemaError, ValidationError, psycopg.ProgrammingError) as exc:
             log.warning("Schema check failed (%s)", type(exc).__name__)
             failure = Unavailable(
@@ -127,7 +127,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/datasets", responses=errors)
     def datasets() -> Inventory:
         """Configured coverage and components. State describes the latest attempt.
-        Ready means an active revision exists, even during or after a failed refresh.
+        Ready requires usable artifacts and a matching DEM for derived terrain.
         Storage paths are relative to the data root. Bounding boxes use WGS84 west/south/east/north.
         """
         result = read_catalog()

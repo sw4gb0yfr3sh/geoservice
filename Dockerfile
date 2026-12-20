@@ -21,9 +21,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       python3-psycopg=3.2.6-1 python3-pytest=8.3.5-2 python3-httpx=0.28.1-1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Manual OSM import tools. Keep this layer separate from the QGIS runtime.
+# Manual OSM and terrain import dependencies. Keep this layer separate from the QGIS runtime.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      osmium-tool=1.18.0-1 osm2pgsql=2.1.1+ds-1 \
+      osmium-tool=1.18.0-1 osm2pgsql=2.1.1+ds-1 python3-numpy=1:2.2.4+ds-1 \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \

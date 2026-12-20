@@ -50,6 +50,7 @@ class Source(Model):
     sha256: Digest
     source_bytes: Count
     files: list[RelativeFile] = Field(default_factory=list)
+    tile_sha256: dict[str, Digest] = Field(default_factory=dict)
     parent_revision: Annotated[int, Field(gt=0)] | None = None
 
     @field_validator("urls")
@@ -63,6 +64,16 @@ class Source(Model):
         return urls
 
 
+class Raster(Model):
+    sha256: Digest
+    bounds: tuple[float, float, float, float]
+    width: Count
+    height: Count
+    valid_pixels: Count
+    nodata: float
+    overviews: list[int]
+
+
 class Layer(Model):
     model_config = ConfigDict(revalidate_instances="always")
 
@@ -73,6 +84,9 @@ class Layer(Model):
     records: Count | None = None
     size_bytes: Count | None = None
     warnings: list[Text] = Field(default_factory=list)
+    raster: Raster | None = None
+    vertical_reference: Text | None = None
+    processing: Text | None = None
     resolution_m: Annotated[float, Field(gt=0)] | None = None
     base_interval_m: Annotated[int, Field(gt=0, strict=True)] | None = None
 

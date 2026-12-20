@@ -34,8 +34,10 @@ HTTP 200 returns the same JSON object as `datasets list --json` and the generate
 ```
 
 - `state` describes the latest attempt. It can be `absent`, `importing`, `ready` or `failed`. `latest_attempt` includes the revision ID, state, start, optional finish and optional safe error.
-- `ready` indicates a published revision. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. Paths within revisions are relative to the region storage directory. Tables are identifiers, never SQL fragments.
+- `ready` indicates a usable published revision. A terrain product can retain an active reference while unavailable. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. Paths within revisions are relative to the region storage directory. Tables are identifiers, never SQL fragments.
 - Freshness is independent of readiness. Values are `not_checked`, `unknown`, `current` or `newer_available`. The latter three carry a cached UTC `checked_at`. An unknown result cannot establish currency. No provider check runs here.
+
+For terrain, `source.tile_sha256` maps original TIFF names to digests on the DEM revision. Derived products name the DEM via `source.parent_revision`. Layers carry `processing`, `vertical_reference` and optional `raster` metadata including projected bounds, dimensions, nodata, overview factors, valid pixel count and checksum. See [terrain processing](data-sources.md#processing-and-sampling). Raster readiness checks presence and size. Contours require both the revision table and stable view. Derived products require the matching usable DEM. Their `current` describes local generation against that DEM. Publishing a new DEM marks old derivatives `newer_available` and unusable until regenerated. A missing file can change live readiness before the next manifest sync.
 
 ## GET /health
 
@@ -45,7 +47,7 @@ HTTP 200 indicates that PostGIS and the schema are available. Example after init
 {
   "status": "ok",
   "database": "connected",
-  "schema_version": "003_osm.sql",
+  "schema_version": "004_terrain.sql",
   "postgis_version": "3.7.0",
   "ready": false,
   "reason": "no_geographic_data",

@@ -35,6 +35,14 @@ def display(region: Region, *, detail: bool) -> None:
                 print(f"  {layer.name}  {layer.table or layer.file}  EPSG:{layer.srid}  "
                       f"records={layer.records if layer.records is not None else '-'} "
                       f"bytes={layer.size_bytes if layer.size_bytes is not None else '-'}")
+                if layer.processing:
+                    print(f"  {layer.processing}")
+                if source.parent_revision:
+                    print(f"  DEM parent revision {source.parent_revision}")
+                if layer.base_interval_m:
+                    print(f"  Contour interval {layer.base_interval_m} m")
+                if layer.vertical_reference:
+                    print(f"  {layer.vertical_reference}")
                 for warning in layer.warnings:
                     print(f"  Warning: {warning}")
         if detail and item.checked_at:
@@ -51,13 +59,17 @@ def main(argv: list[str] | None = None) -> int:
     datasets.add_parser("list").add_argument("--json", action="store_true")
     datasets.add_parser("status").add_argument("region", choices=[REGION])
     datasets.add_parser("sync", help="refresh the manifest from PostGIS")
-    osm = datasets.add_parser("import", help="manually acquire and publish OSM")
-    osm.add_argument("region", choices=[REGION])
-    osm.add_argument("--component", required=True, choices=["osm"])
-    osm.add_argument("--from-local", type=Path, metavar="PBF")
-    osm.add_argument("--sha256", help="expected SHA-256 for a local PBF")
-    osm.add_argument("--dry-run", action="store_true", help="plan without downloading the PBF")
-    osm.add_argument("--force", action="store_true", help="rebuild even if content matches")
+    importer = datasets.add_parser("import", help="publish OSM, local terrain or both")
+    importer.add_argument("region", choices=[REGION])
+    importer.add_argument("--component", required=True, choices=["osm", "dem", "contours", "hillshade", "all"])
+    importer.add_argument("--from-local", type=Path, help="PBF for osm/all, GLO-30 directory for dem")
+    importer.add_argument("--sha256", help="expected SHA-256 for a local PBF")
+    acquire = importer.add_mutually_exclusive_group()
+    acquire.add_argument("--dem-dir", type=Path, help="directory of original GLO-30 COG files")
+    acquire.add_argument("--download-dem", action="store_true", help="fetch missing pinned AWS tiles")
+    importer.add_argument("--interval-m", type=int, help="contour spacing in metres, default 20")
+    importer.add_argument("--dry-run", action="store_true", help="plan without bulk downloads or writes")
+    importer.add_argument("--force", action="store_true", help="rebuild even if content matches")
     region = groups.add_parser("regions").add_subparsers(dest="action", required=True)
     region.add_parser("validate", help="check the packaged mainland mask using PostGIS")
     region.add_parser("load", help="ensure the packaged region is registered")
@@ -65,10 +77,29 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = Settings()
         if args.action == "import":
-            from local_gis.datasets.osm import import_osm
-            if args.sha256 is not None and not args.from_local:
-                parser.error("--sha256 requires --from-local")
-            import_osm(settings, args.from_local, args.sha256, args.dry_run, args.force)
+            component = args.component
+            if args.sha256 is not None and (component not in ("osm", "all") or not args.from_local):
+                parser.error("--sha256 requires a local PBF with osm or all")
+            if args.from_local and component in ("hillshade", "contours"):
+                parser.error("Derived terrain uses the active DEM. Omit --from-local.")
+            if (args.dem_dir or args.download_dem) and component not in ("dem", "all"):
+                parser.error("Use --dem-dir or --download-dem only with dem or all")
+            if component == "dem" and args.from_local:
+                if args.dem_dir or args.download_dem:
+                    parser.error("Choose only one DEM input")
+                args.dem_dir = args.from_local
+            if args.interval_m is not None and (
+                component not in ("all", "contours") or not 1 <= args.interval_m <= 1000
+            ):
+                parser.error("--interval-m requires contours or all and an integer from 1 to 1000")
+            if component == "osm":
+                from local_gis.datasets.osm import import_osm
+                import_osm(settings, args.from_local, args.sha256, args.dry_run, args.force)
+            else:
+                from local_gis.datasets.terrain import import_terrain
+                import_terrain(settings, component, args.dem_dir, args.download_dem,
+                               args.interval_m or 20, args.dry_run, args.force,
+                               local_pbf=args.from_local if component == "all" else None, expected=args.sha256)
             return 0
         with connect(settings) as conn:
             check_schema(conn)
@@ -78,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             elif args.action == "load":
                 load_region(conn)
             elif args.action in ("list", "status"):
-                catalog = inventory(conn)
+                catalog = inventory(conn, settings.data_root)
                 if getattr(args, "json", False):
                     print(catalog.model_dump_json(indent=2))
                 else:

@@ -1,6 +1,6 @@
 # Local GIS · mainland Portugal
 
-FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. Terrain imports, lookups, map rendering and online freshness checks remain pending.
+FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. The terrain importer prepares a local Copernicus DEM, indexed PostGIS contours and optional hillshade. Lookups, map rendering and online freshness checks remain pending.
 
 ## Start in WSL2
 
@@ -26,7 +26,7 @@ The first build needs internet for images, Debian packages and documentation ass
 Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) or [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) from Windows. Only IPv4 loopback is published. PostgreSQL stays on the Compose network.
 
 - **HTTP 200** with `status: ok` and `ready: false` means the platform works and geographic data is unavailable. This is expected on first start. Basic geographic readiness requires a published OSM revision. Check individual terrain components separately.
-- **HTTP 503** with `database_unavailable` means check the database container and credentials. For `schema_unavailable`, check migration history and PostGIS. Run `docker compose exec gis python -m local_gis.db.migrate` to apply pending files. Health only reads the database.
+- **HTTP 503** with `database_unavailable` means check the database container and credentials. For `schema_unavailable`, check migration history and PostGIS. Run `docker compose exec gis python -m local_gis.db.migrate` to apply pending files. Health reads the catalog and checks local raster presence and size offline.
 
 ## Inspect coverage and inventory
 
@@ -80,6 +80,40 @@ docker compose exec -T gis python -m local_gis.cli datasets import europe/portug
 Append `--sha256` followed by the expected 64 hexadecimal digits to verify a local file independently. Matching content and profile skip publication. Use `--force` for an intentional rebuild. Consult [source verification, layer definitions and recovery](docs/data-sources.md#manual-osm-import) before a refresh. Previous revisions consume storage.
 
 **© OpenStreetMap contributors** · [ODbL 1.0 and attribution](https://www.openstreetmap.org/copyright). Data supplied via [Geofabrik Portugal](https://download.geofabrik.de/europe/portugal.html) or a local OSM snapshot. Keep visible credit on maps and include `https://www.openstreetmap.org/copyright` for print. The DGT coverage credit above applies separately.
+
+## Import mainland elevation and contours
+
+[Copernicus GLO-30 Public on AWS](https://registry.opendata.aws/copernicus-dem/) supplies the 2021 surface model under the free WorldDEM-30 licence. The importer accepts the original public COGs. These elevations include vegetation and buildings. Keep GPX heights separate. Read the [source, licence and tile instructions](docs/data-sources.md#copernicus-glo-30) and [maintenance guide](docs/maintenance.md) before importing.
+
+Plan first. The DEM plan is offline and prints the exact 19 tile URLs, individual sizes, presence and free space. Allow about 2.05 GB for DEM files including the 649,419,096 source bytes on an empty root. Contour staging and the database require additional space. These figures are estimates. Full mainland validation is pending.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component dem --dry-run
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component contours --dry-run
+docker compose exec -T db df -h /var/lib/postgresql/data
+```
+
+For offline use, download the listed TIFFs manually and put the files directly in `DATA_ROOT/global/europe/portugal/mainland/raw/elevation/`. Preserve each basename. The first command below also accepts `--from-local /data/incoming` to copy the files from a different directory inside the bind mount. To authorize downloading missing files directly from AWS instead, append `--download-dem` to the DEM command.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component dem
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component contours --interval-m 20
+# Optional shaded relief
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component hillshade
+docker compose exec -T gis python -m local_gis.cli datasets status europe/portugal/mainland
+```
+
+For a single offline run, use this command with the PBF and tiles already in place. Remove `--dry-run` to publish OSM, DEM and then contours. Each component commits separately. After a failure, resolve the reported problem and rerun. Matching revisions are reused. Optional hillshade has its own command.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component all --from-local /data/global/europe/portugal/mainland/raw/osm/portugal.osm.pbf --dem-dir /data/global/europe/portugal/mainland/raw/elevation --dry-run
+```
+
+For a **network-enabled bulk import**, use `--component all --download-dem` without local paths. Omitting the PBF path authorizes Geofabrik acquisition. Adding `--dry-run` limits network access to OSM metadata. No regular service request downloads terrain.
+
+Required notice for modified GLO-30 products, in addition to the DGT credit above
+
+> produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
 ## Configuration and operations
 

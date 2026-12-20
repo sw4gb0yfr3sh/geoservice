@@ -82,7 +82,7 @@ def import_osm(settings: Settings, local: Path | None, expected: str | None,
                dry_run: bool, force: bool) -> None:
     with connect(settings) as conn:
         check_schema(conn)
-        region, = inventory(conn).regions
+        region, = inventory(conn, settings.data_root).regions
     with httpx.Client(timeout=30, max_redirects=3, headers={"Accept-Encoding": "identity"}) as client:
         snapshot = local_snapshot(local, expected) if local else discover(client)
         report, enough = snapshot.plan(settings.data_root)

@@ -1,0 +1,78 @@
+{
+  "Copernicus_DSM_COG_10_N36_00_W009_00_DEM": {
+    "size": 93775,
+    "etag": "0487844b46df3167fd1cd99a2eba4bd9"
+  },
+  "Copernicus_DSM_COG_10_N36_00_W008_00_DEM": {
+    "size": 248792,
+    "etag": "fe9540dac9b1c85c3b35dc5244d7dc44"
+  },
+  "Copernicus_DSM_COG_10_N37_00_W009_00_DEM": {
+    "size": 37323646,
+    "etag": "2cce26b1504955602a42b3d3fbab1855"
+  },
+  "Copernicus_DSM_COG_10_N37_00_W008_00_DEM": {
+    "size": 41485504,
+    "etag": "ecff5269d0d3b8fd67a073c98d25dd9c"
+  },
+  "Copernicus_DSM_COG_10_N38_00_W010_00_DEM": {
+    "size": 8966215,
+    "etag": "c0d41eedf7a4e7dcdb9b0eac35d98834"
+  },
+  "Copernicus_DSM_COG_10_N38_00_W009_00_DEM": {
+    "size": 42878142,
+    "etag": "c45b9e3fb8311e17cfc13ca81ff53b82"
+  },
+  "Copernicus_DSM_COG_10_N38_00_W008_00_DEM": {
+    "size": 43641546,
+    "etag": "15f87ee9943016c64998c49c22bfb76c"
+  },
+  "Copernicus_DSM_COG_10_N38_00_W007_00_DEM": {
+    "size": 42259463,
+    "etag": "45d04db0ce4d3e0eb4d74c828c97ef3d"
+  },
+  "Copernicus_DSM_COG_10_N39_00_W010_00_DEM": {
+    "size": 9915311,
+    "etag": "92b1fa7bbcc0c13667ff58788389cd76"
+  },
+  "Copernicus_DSM_COG_10_N39_00_W009_00_DEM": {
+    "size": 47805885,
+    "etag": "75dda912ee194e32c36012d4263a324f"
+  },
+  "Copernicus_DSM_COG_10_N39_00_W008_00_DEM": {
+    "size": 44510900,
+    "etag": "442de32590d74225044013730ef6eb99"
+  },
+  "Copernicus_DSM_COG_10_N39_00_W007_00_DEM": {
+    "size": 42624763,
+    "etag": "8ed0a686102a4b6f36b27155137557cf"
+  },
+  "Copernicus_DSM_COG_10_N40_00_W009_00_DEM": {
+    "size": 38392651,
+    "etag": "f87ad2f017d7ede2038247b72a3ed401"
+  },
+  "Copernicus_DSM_COG_10_N40_00_W008_00_DEM": {
+    "size": 43333075,
+    "etag": "23a0a6a146086021919d02389d8a0783"
+  },
+  "Copernicus_DSM_COG_10_N40_00_W007_00_DEM": {
+    "size": 41347631,
+    "etag": "b833de45bbeed0a526ef418eb3fad33d"
+  },
+  "Copernicus_DSM_COG_10_N41_00_W009_00_DEM": {
+    "size": 37449439,
+    "etag": "5e1289b8070d279ac847a694e418c590"
+  },
+  "Copernicus_DSM_COG_10_N41_00_W008_00_DEM": {
+    "size": 44038002,
+    "etag": "13f3d4b7f065616417dc9de1337753ea"
+  },
+  "Copernicus_DSM_COG_10_N41_00_W007_00_DEM": {
+    "size": 41406815,
+    "etag": "fa63bafe88854ca0c0edb1092f36fa10"
+  },
+  "Copernicus_DSM_COG_10_N42_00_W009_00_DEM": {
+    "size": 41697541,
+    "etag": "94f5f35f68e41be0a005c216212e3585"
+  }
+}
