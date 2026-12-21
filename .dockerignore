@@ -3,6 +3,7 @@
 !migrations/*.sql
 !tests/**/*.py
 !pyproject.toml
+!geoservice.py
 
 !config/regions/*.yaml
 !config/regions/*.geojson

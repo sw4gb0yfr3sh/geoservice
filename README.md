@@ -20,6 +20,34 @@ Windows client → localhost:8000 → FastAPI (gis)
 
 A clean installation starts with empty dataset slots. The release fixture exercises all five routes. On 2026-12-21 the operator deployment had real mainland OSM. Full mainland terrain acceptance is pending. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
 
+## Start from Windows
+
+`geoservice.py` in the checkout root is an interactive launcher. Run it from PowerShell with Python 3.10 or later. It needs no extra packages and no open WSL terminal. Replace the distro and user name with yours:
+
+```powershell
+python \\wsl.localhost\Ubuntu\home\<you>\projects\geoservice\geoservice.py
+```
+
+```text
+╭─ Geoservice ─────────────────────────────────╮
+│ Docker   ● running                           │
+│ Database ● running                           │
+│ API      ● running   http://localhost:8000   │
+│ Data     OSM ✓  DEM ✓  Contours ✓  Shade ✓   │
+╰──────────────────────────────────────────────╯
+```
+
+The menu starts, stops, restarts and rebuilds the service, follows logs (Ctrl+C returns to the menu), opens the API docs, shows dataset status, checks for updates, validates map styles and runs the smoke test. On a new machine, install WSL2 and Docker and clone the repository as described in the next section, then choose **First-time setup**. It creates `data/` and a private `.env`, then builds and starts the service.
+
+Every entry also works as a direct command, for example `geoservice.py start`. Use `--help` for the list and exit codes, `--plain` or `NO_COLOR` for simpler output. Without a terminal, a command that needs confirmation stops unless you add `--yes`. That also agrees to interrupting a running import.
+
+- To keep a copy on a Windows drive, pass `--distro` and `--project`, or set `GEOSERVICE_DISTRO` and `GEOSERVICE_PROJECT`. The project is the full Linux path of the checkout. The launcher also runs inside WSL with `python3 geoservice.py`.
+- Stopping, restarting or rebuilding interrupts imports and backups because they run inside the containers. The launcher looks for them first and asks, with No as the default.
+- It keeps an existing `.env`. If `.env` is missing while its database volume exists, it stops, because a new password would not open that database. Restore the original file.
+- It never imports map data or deletes data. Use the import commands below. The service does not start by itself after a reboot.
+
+The manual commands in the next section do the same without the launcher.
+
 ## Start in WSL2
 
 From an administrator PowerShell on Windows, install Ubuntu with `wsl --install -d Ubuntu` if needed. Restart when prompted and confirm version 2 with `wsl -l -v`. Enable Docker Desktop's WSL integration for Ubuntu, or use Docker Engine inside the distro. The tested images target Linux x86-64. [Microsoft WSL installation](https://learn.microsoft.com/en-us/windows/wsl/install) · [Docker WSL integration](https://docs.docker.com/desktop/features/wsl/)

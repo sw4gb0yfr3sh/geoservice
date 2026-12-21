@@ -1,5 +1,15 @@
 # Implementation status
 
+## Windows launcher · 2026-12-21
+
+[`geoservice.py`](../geoservice.py) is a standard-library menu around Docker Compose and the existing CLI. It adds no backend logic, import or restore entry, or automatic start. `compose.yaml` is unchanged. The image now also copies `geoservice.py`, and pytest adds the checkout root to its path, so the container suite covers the launcher.
+
+- **Suite:** 178 passed on a fresh disposable installation, run as three parallel parts. 36 of these are launcher tests for path detection, command building, status parsing, `.env` protection and the running-import guard.
+- **From Windows PowerShell through `\\wsl.localhost`:** start, stop, restart, rebuild, status, logs, docs, dataset status, update check, style validation and smoke test ran against the working service. All four datasets stayed usable. Unknown distro and project paths gave clear errors.
+- **Interactive menu:** driven with scripted keys in a real console. Ctrl+C in the logs returned to the menu, and a process that looked like an import blocked Stop by default. The first run showed that an interrupted `wsl.exe` leaves the console in raw mode, where Enter stops working. The launcher now sets the input mode before every prompt. The rerun passed in the same affected tab.
+- **First-time setup:** passed in a separate checkout with its own project name, port and data folder. The password did not appear in the output, `.env` had mode 600, a second setup kept it, and a missing `.env` beside an existing volume was refused.
+- **Not tested:** a real Docker Desktop start from the launcher. The outage was simulated with an unreachable `DOCKER_HOST`. Docker Engine without Docker Desktop and the older Windows console window were not tried either.
+
 ## Independent client handoff · 2026-12-21
 
 The [standalone API guide](../geoservice_handoff_API_guide.md) includes a synthetic GPX, curl calls for all five routes and a Python client for timestamp enrichment and map export. All four shell examples and the Python example ran against the local service. The batch returned the expected interpolated and unmatched items, and the renderer returned a PDF and a PNG. The route and request field lists matched deployed OpenAPI. The Madeira exclusion, invalid-coordinate error and wrong-content-type errors also passed. This documentation change required no service or data changes.
