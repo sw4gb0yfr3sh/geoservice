@@ -25,7 +25,7 @@ A clean installation starts with empty dataset slots. The catalog supports share
 `geoservice.py` in the checkout root is an interactive launcher. Run it from PowerShell with Python 3.10 or later. It needs no extra packages and no open WSL terminal. Replace the distro and user name with yours:
 
 ```powershell
-python \\wsl.localhost\Ubuntu\home\<you>\projects\geoservice\geoservice.py
+python \\wsl.localhost\<distro>\home\<you>\projects\geoservice\geoservice.py
 ```
 
 ```text
@@ -37,7 +37,9 @@ python \\wsl.localhost\Ubuntu\home\<you>\projects\geoservice\geoservice.py
 ╰──────────────────────────────────────────────╯
 ```
 
-The menu starts, stops, restarts and rebuilds the service, follows logs (Ctrl+C returns to the menu), opens the API docs, shows dataset status, checks for updates, validates map styles and runs the smoke test. On a new machine, install WSL2 and Docker and clone the repository as described in the next section, then choose **First-time setup**. It creates `data/` and a private `.env`, then builds and starts the service.
+The menu starts, stops, restarts and rebuilds the service, follows logs (Ctrl+C returns to the menu), opens the API docs, shows dataset status, checks for updates, validates map styles and runs the smoke test. On a new machine, install WSL2 and Docker and clone the repository as described in the next section, then choose **First-time setup**. It creates `data/`, `geoservice.yaml` and a private `.env`, then builds and starts the service.
+
+Use `python geoservice.py storage` for live database and artifact sizes, free space and pack locations. Add `--json` for scripts. Edit the private `geoservice.yaml` copied from `geoservice.example.yaml` for operator settings. See [storage configuration and disk maintenance](docs/maintenance.md#operator-storage).
 
 Every entry also works as a direct command, for example `geoservice.py start`. Use `--help` for the list and exit codes, `--plain` or `NO_COLOR` for simpler output. Without a terminal, a command that needs confirmation stops unless you add `--yes`. That also agrees to interrupting a running import.
 
@@ -59,6 +61,7 @@ cd ~/projects/geoservice
 docker version
 docker compose version
 mkdir -p data
+[ -e geoservice.yaml ] || cp geoservice.example.yaml geoservice.yaml
 # Generate a local password once. Preserve .env with its matching database volume.
 if [ ! -e .env ]; then
   (umask 077; sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env.example > .env)
@@ -223,7 +226,7 @@ Choose `format=svg` or `format=pdf` for print and illustration workflows. The to
 
 ## Configuration and operations
 
-Set `API_PORT` in `.env` to change the host port. For external data, set `DATA_ROOT` to an existing absolute WSL path such as `/home/rich/gis-data` outside the checkout. The service sees it at `/data` as UID 1000. Ensure this user has access. A missing directory stops startup. Run `docker compose up --wait` after edits.
+Set `API_PORT` in `.env` to change the host port. For external data, set `DATA_ROOT` to an existing absolute WSL path such as `/srv/geoservice-data` outside the checkout. The service sees it at `/data` as UID 1000. Ensure this user has access. A missing directory stops startup. Run `docker compose up --wait` after edits.
 
 Keep `.env` private. Use `config -q` because full Compose output includes credentials. Database name, user and password initialize a **new** volume only. Changing them in `.env` does not update an existing database. Keep the Compose project name stable to reuse its named volume.
 

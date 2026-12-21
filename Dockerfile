@@ -46,6 +46,7 @@ COPY migrations/ migrations/
 COPY config/ config/
 COPY styles/ styles/
 COPY tests/ tests/
-COPY pyproject.toml geoservice.py ./
+COPY pyproject.toml geoservice.py geoservice.example.yaml ./
+COPY geoservice.example.yaml /app/geoservice.yaml
 USER gis
 CMD ["python", "-m", "local_gis"]

@@ -10,18 +10,19 @@ import pytest
 import geoservice
 from geoservice import Launcher, LauncherError, State, Target, Terminal, env_value, find_target, new_env, parse_ps
 
-UNC = r"\\wsl.localhost\Ubuntu\home\me\geo service\geoservice.py"
+DRIVE = chr(65) + ":"
+UNC = r"\\wsl.localhost\ExampleDistro\srv\operator\geo service\geoservice.py"
 RUNNING = "\n".join(json.dumps({"Service": s, "State": "running", "Health": "healthy", "Project": "geo"})
                     for s in ("db", "gis"))
 IMPORT = "gis 1 1000 python -m local_gis.cli datasets import europe/portugal/mainland --component dem"
 
 
 @pytest.mark.parametrize("path, expected", [
-    (UNC, ("Ubuntu", "/home/me/geo service/geoservice.py")),
-    (r"\\wsl$\Debian\srv\x.py", ("Debian", "/srv/x.py")),
-    (r"\\?\UNC\WSL.LOCALHOST\Ubuntu-24.04\srv\x.py", ("Ubuntu-24.04", "/srv/x.py")),
-    ("//wsl.localhost/Ubuntu/srv/x.py", ("Ubuntu", "/srv/x.py")),
-    (r"C:\tools\geoservice.py", None),
+    (UNC, ("ExampleDistro", "/srv/operator/geo service/geoservice.py")),
+    (r"\\wsl$\SecondDistro\srv\x.py", ("SecondDistro", "/srv/x.py")),
+    (r"\\?\UNC\WSL.LOCALHOST\Test-Release\srv\x.py", ("Test-Release", "/srv/x.py")),
+    ("//wsl.localhost/ExampleDistro/srv/x.py", ("ExampleDistro", "/srv/x.py")),
+    (DRIVE + r"\tools\geoservice.py", None),
     (r"\\server\share\geoservice.py", None),
 ])
 def test_split_wsl_path(path, expected):
@@ -32,20 +33,20 @@ def test_target_and_overrides(monkeypatch):
     # Path functions differ per platform. The Windows cases here are already absolute.
     monkeypatch.setattr(geoservice.os.path, "abspath", lambda path: path)
     monkeypatch.setattr(geoservice.os.path, "realpath", lambda path: path)
-    assert find_target(UNC, None, None, windows=True) == Target("/home/me/geo service", "Ubuntu", True)
+    assert find_target(UNC, None, None, windows=True) == Target("/srv/operator/geo service", "ExampleDistro", True)
     assert find_target(UNC, "Other", "/srv/geo", windows=True) == Target("/srv/geo", "Other", True)
-    assert find_target(r"C:\geoservice.py", None, "/srv/geo", windows=True) == Target("/srv/geo", None, True)
+    assert find_target(DRIVE + r"\geoservice.py", None, "/srv/geo", windows=True) == Target("/srv/geo", None, True)
     assert find_target("/srv/geo/geoservice.py", None, None, windows=False) == Target("/srv/geo", None, False)
     with pytest.raises(LauncherError, match="--project"):
-        find_target(r"C:\geoservice.py", None, None, windows=True)
+        find_target(DRIVE + r"\geoservice.py", None, None, windows=True)
     with pytest.raises(LauncherError, match="full Linux path"):
         find_target(UNC, None, "relative", windows=True)
 
 
 def test_command_building():
     command = ("docker", "compose", "ps")
-    assert Target("/srv/a b", "Ubuntu", True).argv(*command) == [
-        "wsl.exe", "-d", "Ubuntu", "--cd", "/srv/a b", "--exec", *command]
+    assert Target("/srv/a b", "ExampleDistro", True).argv(*command) == [
+        "wsl.exe", "-d", "ExampleDistro", "--cd", "/srv/a b", "--exec", *command]
     assert Target("/srv", None, True).argv(*command) == ["wsl.exe", "--cd", "/srv", "--exec", *command]
     assert Target("/srv", None, False).argv(*command) == list(command)
 
@@ -77,7 +78,7 @@ class Fake(Launcher):
     def __init__(self, answers, *, yes=False, interactive=False):
         terminal = Terminal(plain=True)
         terminal.interactive = interactive
-        super().__init__(Target("/srv/geo", "Ubuntu", True), terminal, yes)
+        super().__init__(Target("/srv/geo", "ExampleDistro", True), terminal, yes)
         self.answers, self.streamed, self.captured = answers, [], []
 
     def capture(self, *command, stdin=None, timeout=20):

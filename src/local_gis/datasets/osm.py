@@ -64,6 +64,7 @@ def inspect(path: Path) -> datetime | None:
 
 
 def stage(settings, conn, revision, path, base, schema):
+    from local_gis.operator_config import load_operator
     with TemporaryDirectory(dir=base / "staging") as work:
         clip = Path(work) / "mainland.osm.pbf"
         run_tool(["osmium", "extract", "-s", "smart", "-S", "types=multipolygon,boundary",
@@ -72,7 +73,7 @@ def stage(settings, conn, revision, path, base, schema):
         env = dict(os.environ, PGPASSWORD=settings.db_password.get_secret_value(),
                    PGCONNECT_TIMEOUT=str(settings.db_timeout_seconds))
         run_tool(["osm2pgsql", "--create", "--slim", "--drop", "--schema", schema,
-                  "--output", "flex", "--style", FLEX, "--cache", "512", "--number-processes", "2",
+                  "--output", "flex", "--style", FLEX, "--cache", "512", "--number-processes", str(load_operator().import_parallelism),
                   "--host", settings.db_host, "--port", str(settings.db_port),
                   "--user", settings.db_user,
                   "--database", settings.db_name, clip], env=env)
@@ -90,6 +91,8 @@ def import_osm(settings: Settings, local: Path | None, expected: str | None,
         print(report, flush=True)
         if not enough:
             raise ImportFailure("Insufficient DATA_ROOT space. Free space or change the bind mount.")
+        from local_gis.storage_report import check_capacity
+        check_capacity(settings, *snapshot.space_estimate())
         if dry_run:
             return
         base = layout(settings.data_root)

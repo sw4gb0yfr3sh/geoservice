@@ -6,6 +6,8 @@ from pydantic import ValidationError
 
 from local_gis.api import create_app
 from local_gis.config import Settings
+from local_gis.operator_config import load_operator
+from local_gis.storage_report import check_live
 from local_gis.db import SchemaError
 from local_gis.db.migrate import migrate
 
@@ -17,6 +19,11 @@ def main() -> None:
     except ValidationError as exc:
         fields = ", ".join(str(error["loc"][0]) for error in exc.errors())
         raise SystemExit(f"Check environment settings for {fields}") from None
+    try:
+        load_operator()
+        check_live(settings.data_root)
+    except (RuntimeError, OSError) as exc:
+        raise SystemExit(str(exc)) from None
     try:
         migrate(settings)
     except (psycopg.Error, SchemaError, OSError) as exc:

@@ -63,9 +63,11 @@ def import_terrain(settings, component, directory, download, interval, dry_run, 
         missing = glo30.describe(tiles, directory)
         extra += pixels * 7 + sum(t.size for t in tiles if not (raw / t.filename).exists())
         print("Acquisition:", "public AWS HTTPS" if download else "local files only")
+    database = 0
     if component in ("contours", "all"):
         factor = max(1, 20 / interval)
         extra += int(pixels * 16 * factor)
+        database = int(pixels * 48 * factor)
         print(f"Contours every {interval} m. Separate PostGIS allowance {int(pixels * 48 * factor)} bytes.")
     if component == "hillshade":
         extra += pixels * 2
@@ -74,6 +76,8 @@ def import_terrain(settings, component, directory, download, interval, dry_run, 
           f"Estimated additional DATA_ROOT {extra} bytes, free {free} bytes.")
     if free < extra:
         raise PublicationError("Insufficient DATA_ROOT space for terrain. Free space and retry.")
+    from local_gis.storage_report import check_capacity
+    check_capacity(settings, extra, database)
     if tiles and missing and not download and not dry_run:
         raise PublicationError("Missing or incomplete GLO-30 tiles. Supply the listed files or use --download-dem.")
     if component == "all":

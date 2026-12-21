@@ -15,3 +15,5 @@
 !styles/*.yaml
 !tests/fixtures/map-track.xml
 !config/areas/*.yaml
+!config/live-storage.sh
+!geoservice.example.yaml

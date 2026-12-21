@@ -38,7 +38,7 @@ class LauncherError(Exception):
 
 
 def split_wsl_path(path: str) -> tuple[str, str] | None:
-    r"""\\wsl.localhost\Ubuntu\home\me\x -> ("Ubuntu", "/home/me/x")."""
+    """Split a WSL UNC path into the registered distribution name and POSIX path."""
     match = WSL_PATH.match(path.replace("/", "\\"))
     if not match:
         return None
@@ -61,7 +61,7 @@ class Target:
 def find_target(script: str, distro: str | None, project: str | None, *, windows: bool = WINDOWS) -> Target:
     """Explicit settings win. Otherwise use the folder that holds this file."""
     if project and not project.startswith("/"):
-        raise LauncherError(f"The project must be a full Linux path such as /home/me/geoservice, not {project}")
+        raise LauncherError(f"The project must be a full Linux path (received {project})")
     if not windows:
         return Target(project or os.path.dirname(os.path.realpath(script)), None, False)
     # realpath also turns a mapped drive into its \\wsl.localhost location.
@@ -71,7 +71,7 @@ def find_target(script: str, distro: str | None, project: str | None, *, windows
     if not located:
         raise LauncherError(
             "This copy is outside WSL, so the geoservice folder is unknown.\n"
-            "Pass --distro Ubuntu --project /home/<you>/projects/geoservice\n"
+            "Pass --distro <distro> --project /home/<you>/projects/geoservice\n"
             "or set GEOSERVICE_DISTRO and GEOSERVICE_PROJECT.")
     return Target(located[1].rsplit("/", 1)[0] or "/", distro or located[0], True)
 
@@ -435,6 +435,7 @@ class Launcher:
     # Menu entries
 
     def up(self, *extra: str) -> None:
+        self.ensure_storage_config()
         self.check(self.compose(*UP, *extra),
                    "The service did not start. Read the message above, then open Logs. "
                    "If the port is in use, change API_PORT in .env.")
@@ -541,8 +542,25 @@ class Launcher:
             raise LauncherError("Could not create .env. An existing file is never replaced. Check folder permissions.")
         self.term.out("Created .env. Keep a private copy: the database needs this password.")
 
+    def ensure_storage_config(self):
+        done = self.capture("sh", "-c", "test -e geoservice.yaml || cp -n geoservice.example.yaml geoservice.yaml")
+        self.check(done.returncode, "Cannot initialize geoservice.yaml. Check the checkout and permissions")
+
+    def storage(self, as_json=False, required=0):
+        command = ["env", "PYTHONPATH=src", "python3", "-m", "local_gis.storage_host"]
+        if required:
+            command.extend(["--required-bytes", str(required)])
+        if as_json:
+            command.append("--json")
+        done = self.capture(*command, timeout=180)
+        if done.returncode:
+            raise LauncherError(done.stderr.strip() or "Cannot inspect storage. Start the service and retry.")
+        print(done.stdout, end="")
+
     def prepare_data(self) -> None:
         folder = self.setting("DATA_ROOT", "./data")
+        guard = self.capture("sh", "config/live-storage.sh", "check", folder)
+        self.check(guard.returncode, guard.stderr.strip() or "Check DATA_ROOT on the WSL filesystem")
         done = self.capture("mkdir", "-p", "--", folder)
         if done.returncode:
             raise LauncherError(f"{done.stderr.strip()}\nCannot create the data folder.")
@@ -656,6 +674,7 @@ MENU = [
     Action("rebuild", "Setup and maintenance", "Rebuild after code changes", Launcher.rebuild),
     Action("styles", "Setup and maintenance", "Validate map styles", Launcher.styles),
     Action("smoke", "Setup and maintenance", "Smoke test", Launcher.smoke),
+    Action("storage", "Data", "Inspect storage, disks and pack locations", Launcher.storage),
 ]
 # The menu always shows the status, so this one is a direct command only.
 COMMANDS = [*MENU, Action("status", "", "Show the status panel. Fails if the service is not ready", Launcher.status)]
@@ -670,12 +689,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", nargs="?", choices=[a.name for a in COMMANDS], metavar="command")
     parser.add_argument("--yes", action="store_true",
                         help="agree to every question, including interrupting a running import")
+    parser.add_argument("--required-bytes", type=int, default=0, help="minimum available pack space for storage")
+    parser.add_argument("--json", action="store_true", help="machine-readable storage report")
     parser.add_argument("--plain", action="store_true", help="no colours or box characters")
     parser.add_argument("--distro", default=os.environ.get("GEOSERVICE_DISTRO"),
                         help="WSL distro (or set GEOSERVICE_DISTRO)")
     parser.add_argument("--project", default=os.environ.get("GEOSERVICE_PROJECT"),
                         help="Linux path of the checkout (or set GEOSERVICE_PROJECT)")
     args = parser.parse_args(argv)
+    if args.required_bytes < 0 or (args.required_bytes and args.command != "storage"):
+        parser.error("--required-bytes requires storage and a nonnegative byte count")
+    if args.json and args.command != "storage":
+        parser.error("--json requires storage")
     if args.yes and not args.command:
         parser.error("--yes needs a command")
     terminal = Terminal(args.plain)
@@ -687,6 +712,9 @@ def main(argv: list[str] | None = None) -> int:
         launcher.check_project()
         if not args.command:
             return launcher.menu()
+        if args.command == "storage":
+            launcher.storage(args.json, args.required_bytes)
+            return 0
         next(a for a in COMMANDS if a.name == args.command).run(launcher)
     except LauncherError as exc:
         print(str(exc), file=sys.stderr)

@@ -1,5 +1,29 @@
 # Implementation status
 
+## Prompt 12 · Operator storage
+
+Run `python geoservice.py storage` in Windows or `python3 geoservice.py storage --json` in the WSL checkout. The container command is `docker compose exec -T gis python -m local_gis.cli storage report --json`. All three read the operator settings. The host launcher can also inspect Windows disks, the active DB volume and external pack locations. See the [commented defaults](../geoservice.example.yaml) and [maintenance procedures](maintenance.md#operator-storage).
+
+**Live installation, 2026-12-22 (local time).** A read-only baseline showed four ready mainland Portugal components. After the disposable storage checks, the launcher recreated the live containers on their existing mounts. Health returned ready and the published IDs remained OSM 1, DEM 2, contours 3 and hillshade 4. Windows Python, WSL Python and the direct CLI agreed on file and table sizes. Both registered WSL and Docker Desktop VHDX locations were detected without elevation. Private paths are omitted here.
+
+| Live measurement | Bytes |
+|---|---:|
+| PostgreSQL database | 2,569,434,803 |
+| OSM tables including indexes and TOAST | 2,177,187,840 |
+| Terrain tables including indexes and TOAST | 373,874,688 |
+| Catalog tables | 475,136 |
+| DATA_ROOT source files | 1,080,872,960 |
+| DATA_ROOT derived rasters | 454,463,488 |
+| DATA_ROOT work / other allocated files | 0 / 28,672 |
+| DATA_ROOT ext4 free at check | 1,021,568,786,432 |
+| Database ext4 volume free at check | 1,014,220,025,856 |
+
+A separate `psql` query of `pg_database_size(current_database())` matched the database total. A device/inode-deduplicated count of allocated blocks from `find /data -xdev -type f` matched the sum of all file groups. Free space is the guest filesystem's available capacity at that instant. The default pack directory was creatable. A real exFAT drive was available to the pack probe and refused by the live-storage guard.
+
+**Isolated verification.** `bash tests/acceptance/fixture.sh` passed with a fresh project on the checkout filesystem, an internal Docker network, four synthetic published components, JSON storage assertions, all four render styles in PNG/SVG/PDF before and after restart, and **200 pytest tests passed in 77.77 seconds**. The fixture identified the physical OSM revision schemas used for table accounting and caught a test directory on volatile tmpfs. The final drill uses durable Linux storage. `python3 tests/portability.py` checks the Git index for host paths and workstation identifiers. CI runs it outside the service container. The private config is ignored by Git.
+
+**Windows maintenance verification.** The installed WSL help and Microsoft's command definitions list the documented move and compact options. A tiny disposable WSL2 distribution created its 79,691,776-byte ext4 VHDX on exFAT and executed a guest binary. A separate disposable distribution on a Windows temporary volume was terminated and compacted after deleting a 16 MiB test file. Its disk shrank from 113,246,208 to 63,963,136 bytes and booted afterward. Both disposable distributions were unregistered. Production disk relocation was verified against Microsoft and Docker documentation only. Docker Desktop production operation on exFAT and the elevated DiskPart fallback were not exercised. Use NTFS for the documented production move.
+
 ## Prompt 11 · Region model
 
 ### Portugal-specific assumption audit (V1 baseline)

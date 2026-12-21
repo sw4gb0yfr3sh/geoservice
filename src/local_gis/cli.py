@@ -60,6 +60,10 @@ def display(region: Region, *, detail: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m local_gis.cli")
     groups = parser.add_subparsers(dest="group", required=True)
+    storage = groups.add_parser("storage").add_subparsers(dest="action", required=True)
+    storage_report = storage.add_parser("report", help="measure local storage")
+    storage_report.add_argument("--json", action="store_true")
+    storage_report.add_argument("--required-bytes", type=int, default=0, help="size a pack destination must accommodate")
     backup = groups.add_parser("backup", help="create a new database and geographic artifact bundle")
     backup.add_argument("destination", type=Path)
     restore = groups.add_parser("restore", help="restore only into a new database and new directory")
@@ -79,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     acquire = importer.add_mutually_exclusive_group()
     acquire.add_argument("--dem-dir", type=Path, help="directory of original GLO-30 COG files")
     acquire.add_argument("--download-dem", action="store_true", help="fetch missing pinned AWS tiles")
-    importer.add_argument("--interval-m", type=int, help="contour spacing in metres, default 20")
+    importer.add_argument("--interval-m", type=int, help="contour spacing in metres, default from geoservice.yaml")
     importer.add_argument("--dry-run", action="store_true", help="plan without bulk downloads or writes")
     importer.add_argument("--force", action="store_true", help="rebuild even if content matches")
     region = groups.add_parser("regions").add_subparsers(dest="action", required=True)
@@ -113,12 +117,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Valid {preset}.yaml")
             return 0
         settings = Settings()
+        from local_gis.storage_report import check_live, report
+        if args.group == "storage":
+            from local_gis.storage_paths import display as display_storage
+            if args.required_bytes < 0:
+                parser.error("--required-bytes must be nonnegative")
+            display_storage(report(settings, args.required_bytes), args.json)
+            return 0
+        check_live(settings.data_root)
         if args.group == "backup":
             from local_gis.datasets.backup import backup
             backup(settings, args.destination)
             return 0
         if args.group == "restore":
             from local_gis.datasets.backup import restore
+            check_live(args.new_data_root)
             restore(settings, args.bundle, args.new_database, args.new_data_root)
             return 0
         if args.action == "import":
@@ -142,8 +155,9 @@ def main(argv: list[str] | None = None) -> int:
                 import_osm(settings, args.from_local, args.sha256, args.dry_run, args.force)
             else:
                 from local_gis.datasets.terrain import import_terrain
+                from local_gis.operator_config import load_operator
                 import_terrain(settings, component, args.dem_dir, args.download_dem,
-                               args.interval_m or 20, args.dry_run, args.force,
+                               args.interval_m or load_operator().default_contour_interval_m, args.dry_run, args.force,
                                local_pbf=args.from_local if component == "all" else None, expected=args.sha256)
             return 0
         with connect(settings) as conn:

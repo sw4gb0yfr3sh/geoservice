@@ -2,11 +2,12 @@
 # A separate database, bind mounts, project name, credentials and internal network per run.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d)
 mkdir -p outputs
+work=$(mktemp -d "$PWD/outputs/fixture-storage-XXXXXXXX")
 preview=$(mktemp -d "$PWD/outputs/release-XXXXXXXX")
 project="gis-release-${preview##*-}"
 project=${project,,}
+export OPERATOR_CONFIG_FILE="$PWD/geoservice.example.yaml"
 export POSTGRES_DB=release_fixture POSTGRES_USER=local_gis
 export POSTGRES_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
@@ -31,11 +32,22 @@ cleanup() {
   "${dc[@]}" down -v --rmi local && rm -rf -- "$work"
 }
 trap cleanup EXIT
+trap '"${dc[@]}" logs --tail 20 gis db >&2' ERR
 "${dc[@]}" up -d --build --wait --wait-timeout 120
 gis=("${dc[@]}" exec -T gis)
 "${gis[@]}" python -c "import httpx; h=httpx.get('http://127.0.0.1:8000/health').raise_for_status().json(); assert not h['ready'] and all(i['state']=='absent' for i in h['components']); print(h)"
 test "$(docker network inspect --format '{{.Internal}}' "${project}_default")" = true
 "${gis[@]}" python -m tests.acceptance.seed_fixture
+"${gis[@]}" python -m local_gis.cli storage report --json > "$work/storage.json"
+python3 - "$work/storage.json" <<'PYTHON'
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["database"]["table_groups_bytes"]["osm"] > 0
+assert r["database"]["table_groups_bytes"]["terrain"] > 0
+assert r["database"]["filesystem"] and r["data_root"]["free_bytes"] > 0
+assert r["allocated_file_bytes"]["sources"] and r["allocated_file_bytes"]["derived_rasters"]
+assert r["pack_locations"]["local"]["status"] in ("available", "creatable")
+PYTHON
 "${gis[@]}" python -m local_gis.cli styles validate
 "${gis[@]}" python -m tests.acceptance.check_service fixture /samples/before
 "${dc[@]}" restart db gis

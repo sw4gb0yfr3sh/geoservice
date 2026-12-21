@@ -167,3 +167,60 @@ The verified stack uses PostgreSQL 17.12, PostGIS 3.7.0, PostgreSQL client 17.12
 Before dependency upgrades, make a verified backup and trial the new image against a restored copy. Review distribution compatibility for GDAL/QGIS/Qt and PostgreSQL/PostGIS. Repeat the full suite, restore drill and a representative lookup and render. Use a fresh target and a tested migration procedure for a PostgreSQL major upgrade. Keep the previous image, database and matching geographic tree until acceptance.
 
 V1 hardcodes mainland Portugal at the CLI, API and catalog boundary. Adding another region requires a code and migration review. Supply versioned licensed coverage and attribution, configure the source selection, metric CRS and storage prefix, parameterize region-specific lookups and import locks, and test borders, spatial indexes, readiness and recovery for both regions. A directory created under `global/` alone cannot register a region.
+
+## Operator storage
+
+Run the host report from the Windows launcher or from the WSL checkout. Both use the same validated config and measure the running Compose project. The WSL command also works on native Linux. Use the container command to see mounts as the service user sees them.
+
+```powershell
+python geoservice.py storage
+python geoservice.py storage --json
+```
+
+```bash
+python3 geoservice.py storage --required-bytes 10737418240
+docker compose exec -T gis python -m local_gis.cli storage report --json
+```
+
+Copy `geoservice.example.yaml` to `geoservice.yaml` once. The launcher creates the copy on setup/start if absent. Keep a private copy for recovery with your styles and environment file. Compose mounts the file read-only into the GIS container. Each storage command/import reads it again. If your editor saves by replacing the file, finish any running import, then run `docker compose up -d --force-recreate --no-deps --wait gis` so the bind mount sees the replacement. Invalid fields identify the config error. The service validates it at startup. The existing `.env` remains the authority for DATA_ROOT, database credentials and Compose settings.
+
+* **Pack directories.** Add a name under `pack_locations` and set `default_pack_location` to one of the names. Relative paths start at DATA_ROOT, for example `local: ./backups`. Use a single-quoted absolute Windows drive path or its WSL equivalent under `/mnt/<letter>/` for removable media. Linux absolute paths are also accepted. Drive-relative paths, UNC shares and parent traversal are rejected. The launcher resolves paths in the selected WSL distribution. It reports the Windows filesystem (including exFAT) when Windows interop supplies it. With interop disabled the Linux mount type may be all that is visible. A new child directory on a mounted writable parent is shown as creatable. A disconnected drive is unavailable. The report never creates directories. The container only sees pack locations under its own mounts. For an external pack directory, consult the host report or bind that directory at its normalized path in a private Compose override.
+* **Space and packs.** Free bytes come from the mounted filesystem. Specify `--required-bytes` to test a proposed pack size. Read the status of each location in the report, including missing mounts, read-only permissions and insufficient space. The command can still describe healthy locations if another is unavailable. Immediate subdirectories containing a V1 `backup.json` or a pack `manifest.json` are listed as candidates. Listing a name does not verify its checksums.
+* **Live footprint.** Database groups include table, index and TOAST bytes for the catalog, OSM, terrain and other user schemas. The residual includes system objects and other database files. Database totals exclude cluster-wide WAL, other databases and Docker images. DATA_ROOT figures count allocated regular-file blocks, skip symlinks and other mounted devices, and count hard links once. Sources include V1 raw inputs, derived rasters include hillshade, and work includes staging. The other total includes manifests, backups and exports kept under DATA_ROOT. Measure between imports for a stable snapshot. Linux free bytes describe capacity inside the virtual disk. Check free space on the Windows drive holding the VHDX before a large import. [PostgreSQL database size functions](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADMIN-DBSIZE)
+* **Import settings.** `live_budget_gib` caps the sum of measured database and DATA_ROOT files plus the stage's estimated additional filesystem/database bytes. `free_space_reserve_gib` leaves space on DATA_ROOT. These are preflight checks per import stage. Check the separate DB volume's free bytes in the host report and allow space for WAL and concurrent writes. `import_parallelism` sets the osm2pgsql worker limit. `default_contour_interval_m` applies to a new contour build unless the operator passes `--interval-m`. `selected_areas` records the intended selection. Changing the list leaves published revisions intact. V2 multi-country import and portable pack creation belong to later prompts.
+
+### Move live storage to another Windows drive
+
+Use a permanently attached NTFS volume with space for the whole virtual disk and room for growth. Geoservice checks the actual mounted filesystem before PostgreSQL initialization and GIS startup/import. Direct Windows, network and FAT-family mounts are refused for live geography and database files. Pack directories may use exFAT or FAT32, subject to FAT32's individual file limit of less than 4 GiB. Keep every drive hosting a live disk connected while WSL or Docker runs. Unplugging it interrupts I/O and risks data loss. [Microsoft filesystem capabilities and limits](https://learn.microsoft.com/en-us/windows/win32/fileio/filesystem-functionality-comparison)
+
+A disposable test on this workstation successfully imported and booted a small WSL2 distribution with its ext4 VHDX **file on exFAT**. Windows exFAT lacks sparse-file support and NTFS access controls. This proves WSL can host that small disk on the tested system. The supported production procedure here uses NTFS. Docker Desktop's support for an exFAT-backed production disk is unverified. A Linux filesystem inside a VHDX and the Windows filesystem holding the VHDX are separate choices. [Microsoft filesystem comparison](https://learn.microsoft.com/en-us/windows/win32/fileio/filesystem-functionality-comparison)
+
+1. Run the host storage report and record its detected paths and revision IDs from `datasets list`. It reads the current user's WSL registration and checks Docker Desktop settings and standard existing WSL disk files. An undetected or ambiguous path is reported as null. Check the actual Docker settings when customizing disk locations. Make and independently verify a geographic backup. Stop Geoservice, quit Docker Desktop and close terminals or jobs using the distribution. [WSL disk path lookup](https://learn.microsoft.com/en-us/windows/wsl/disk-space#how-to-locate-the-vhdx-file-and-disk-path-for-any-installed-linux-distributions) · [Docker Desktop backup](https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/)
+2. For the **WSL distribution** containing the checkout and DATA_ROOT, run the following in PowerShell. Use the exact name from the list and an unused destination directory on NTFS. Check that the local help advertises `--manage` and `--move`. If missing, update WSL and recheck. The move is performed by WSL. [Microsoft WSL command definitions](https://github.com/microsoft/WSL/blob/master/localization/strings/en-US/Resources.resw) · [WSL command reference](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)
+
+   ```powershell
+   wsl --list --verbose
+   wsl --help
+   $distro = Read-Host "Registered distribution name"
+   $destination = Read-Host "Full destination folder on NTFS"
+   wsl --terminate $distro
+   wsl --manage $distro --move "$destination"
+   wsl -d $distro -- df -h /
+   ```
+
+3. For the **Docker Desktop WSL disk** holding the named database volume, open Docker Desktop **Settings → Resources → Advanced → Disk image location**, choose the destination on NTFS, apply and allow Desktop to complete its relocation/restart. The WSL distribution move and this setting move different disks. If using a native Docker Engine inside the moved distribution, inspect its Docker data root and mounts instead. [Docker Desktop WSL backend](https://docs.docker.com/desktop/features/wsl/)
+4. Start Geoservice again from the same checkout and Compose project. Check the storage report, `/health`, catalog revision IDs and a known lookup. Keep the independent backup until all checks pass.
+
+### Reclaim physical Windows disk space
+
+Removing unneeded files or completing PostgreSQL maintenance can increase Linux free space while the dynamically growing Windows VHDX remains large. Inventory the actual VHDX and host-drive free space before and after maintenance. Keep a verified backup. Stop the service and quit Docker Desktop. In PowerShell, `wsl --shutdown` stops **all** WSL distributions. On WSL builds advertising the option in `wsl --help`, an operator may compact the selected user distribution with `wsl --manage "$distro" --compact`. In a disposable WSL2 drill, this command reduced a stopped test VHDX from 113,246,208 to 63,963,136 bytes after deleting a test file. The distribution booted successfully afterward. Check command availability before use. [Microsoft WSL command definitions](https://github.com/microsoft/WSL/blob/master/localization/strings/en-US/Resources.resw)
+
+For a detached, dynamically expanding VHDX, Microsoft's Windows fallback is an elevated DiskPart session. Select **only** the exact backed-up disk path you verified, inspect `detail vdisk` and continue only if it matches and is detached. For a Docker disk, fully exit Desktop and follow its offline backup instructions first. Do not mount, move or compact an active database disk. Restart and recheck the application as above. Savings depend on reclaimable blocks. [Microsoft compact vdisk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/compact-vdisk) · [Docker disk backup](https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/)
+
+```text
+diskpart
+select vdisk file="<verified full path to detached VHDX>"
+detail vdisk
+compact vdisk
+exit
+```

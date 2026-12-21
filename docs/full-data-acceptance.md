@@ -7,6 +7,7 @@
 Start in the WSL checkout with the private `.env` from the README and enough space on both Docker's virtual disk and the WSL filesystem. The following shell variables select a new project and a new data directory for this run. Keep this shell open and record the paths for later sessions. Choose an available loopback port if 18090 is occupied.
 
 ```bash
+[ -e geoservice.yaml ] || cp geoservice.example.yaml geoservice.yaml
 export DATA_ROOT
 DATA_ROOT=$(mktemp -d "$HOME/portugal-acceptance-XXXXXXXX")
 if [ "$(id -u)" != 1000 ]; then

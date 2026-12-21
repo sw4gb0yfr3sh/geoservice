@@ -1,0 +1,23 @@
+# Copy to geoservice.yaml. Keep machine-specific paths here and secrets in .env.
+# Paths may be absolute Linux paths, mounted WSL paths or drive-absolute Windows
+# paths in single quotes. Relative paths start at DATA_ROOT. Each name is a
+# lowercase letter followed by up to 31 lowercase letters, digits or hyphens.
+pack_locations:
+  # Directory for operator-created packs. Add one entry per removable/local disk.
+  local: ./backups
+# Must be a key above. Choosing it never starts an export or mounts a drive.
+default_pack_location: local
+# osm2pgsql worker limit per import, integer 1–32. Reduce on a small computer.
+import_parallelism: 2
+# Optional limit in GiB on database + DATA_ROOT + estimated additional import
+# bytes. null disables the budget. It does not impose a quota on other programs.
+live_budget_gib: null
+# Leave at least this many GiB free on the DATA_ROOT filesystem after estimated
+# new artifacts. Zero disables the reserve. PostgreSQL may occupy a separate disk.
+free_space_reserve_gib: 1
+# Integer 1–1000 metres for new contour builds. CLI --interval-m overrides it.
+default_contour_interval_m: 20
+# Canonical Europe area IDs for operator planning. An empty list selects none.
+# Editing this list never imports/removes data or changes published readiness.
+selected_areas:
+  - europe/pt/mainland

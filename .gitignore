@@ -55,3 +55,5 @@ logs/
 !migrations/*.sql
 
 !tests/fixtures/*.osm.xml
+
+/geoservice.yaml

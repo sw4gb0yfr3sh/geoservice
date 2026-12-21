@@ -33,10 +33,14 @@ class Snapshot:
     md5: str | None = None
     sha256: str | None = None
 
-    def plan(self, root: Path) -> tuple[str, bool]:
+    def space_estimate(self) -> tuple[int, int]:
         # Include a new raw copy, extraction scratch and headroom for validation.
         artifacts = 3 * self.size + 128 * MIB
         database = 64 * self.size + 1024 * MIB
+        return artifacts, database
+
+    def plan(self, root: Path) -> tuple[str, bool]:
+        artifacts, database = self.space_estimate()
         free = shutil.disk_usage(root).free
         label = "local PBF"
         if self.url:
