@@ -39,7 +39,7 @@ def test_incompatible_history_rolls_back():
 
 def test_refused_connection():
     settings = Settings(db_host="127.0.0.1", db_port=1, db_timeout_seconds=2)
-    for path in ("/health", "/datasets"):
+    for path in ("/health", "/datasets", "/reverse-geocode?lat=38.72&lon=-9.14"):
         response = TestClient(create_app(settings)).get(path)
         assert response.status_code == 503
         assert response.json()["code"] == "database_unavailable"

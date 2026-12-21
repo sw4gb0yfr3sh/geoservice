@@ -2,10 +2,11 @@
 
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import psycopg
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
@@ -17,6 +18,9 @@ from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.models import Component, ComponentStatus, Inventory
 from local_gis.db import SchemaError, check_schema, connect
+
+from local_gis.enrichment.models import GPS, Hierarchy, Location, PointQuery, PointResult, Suggestions
+from local_gis.enrichment.point import LookupFailure, enrich_coordinate
 
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parents[3] / "assets"
@@ -134,5 +138,32 @@ def create_app(settings: Settings) -> FastAPI:
         if isinstance(result, JSONResponse):
             return result
         return result[2]
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError):
+        fields = ", ".join(sorted({str(e["loc"][-1]) for e in exc.errors()
+                                   if e["loc"][-1] in PointQuery.model_fields}))
+        message = f"Check {fields or 'query parameters'} against the bounds in /docs."
+        return JSONResponse(Error(code="invalid_input", message=message).model_dump(), status_code=422)
+
+    outside_example = PointResult(
+        region="europe/portugal/mainland", coverage="outside", coverage_version="CAOP2025-50m-v1",
+        osm_revision=None, hierarchy=Hierarchy(), nearby=[], elevation=None,
+        metadata=Suggestions(gps=GPS(latitude=32.65, longitude=-16.91),
+                             location=Location(), keyword_candidates=[]),
+        warnings=["outside_coverage"],
+    )
+    point_responses = {s: {"model": Error} for s in (422, 503, 500)}
+    point_responses[200] = {"content": {"application/json": {"examples": {
+        "madeira": {"summary": "Point outside mainland coverage", "value": outside_example.model_dump()}
+    }}}}
+
+    @app.get("/reverse-geocode", responses=point_responses)
+    def reverse_geocode(query: Annotated[PointQuery, Query()]) -> PointResult:
+        """Look up a WGS84 point within the mainland mask using local published data."""
+        try:
+            return enrich_coordinate(settings, query)
+        except LookupFailure as exc:
+            return JSONResponse(Error(code=exc.code, message=str(exc)).model_dump(), status_code=exc.status)
 
     return app

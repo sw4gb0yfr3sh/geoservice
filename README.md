@@ -1,6 +1,16 @@
 # Local GIS · mainland Portugal
 
-FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. The terrain importer prepares a local Copernicus DEM, indexed PostGIS contours and optional hillshade. Lookups, map rendering and online freshness checks remain pending.
+FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. The terrain importer prepares a local Copernicus DEM, indexed PostGIS contours and optional hillshade. Coordinate lookup uses the published OSM layers and samples the local DEM when available.
+
+## Look up a point
+
+With the service running and OSM imported, request a WGS84 point by named latitude and longitude. This example asks for English names and candidates within 200 metres.
+
+```bash
+curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14&lang=en&radius_m=200'
+```
+
+The response includes the covering municipality or parish when mapped, nearby named features with distances, and optional Copernicus surface elevation. Independent metadata clients can use the GPS and location suggestions and review candidate keywords. An empty OSM catalog returns HTTP 503 for a mainland point. Missing DEM data leaves the place lookup available. [Response example, field mapping and coverage rules](docs/api.md#get-reverse-geocode)
 
 ## Start in WSL2
 

@@ -119,6 +119,19 @@ def test_manual_all_and_refresh(isolated, monkeypatch):
     assert not any(d.active for d in terrain.components(isolated).values())
     assert main(args) == 0
     assert_queryable(isolated)
+    client = TestClient(create_app(isolated))
+    for col, row, state in [(30, 30, "ok"), (67, 47, "nodata"), (67, 75, "ok")]:
+        result = client.get("/reverse-geocode", params=point(col, row))
+        assert result.status_code == 200
+        body = result.json()
+        elevation = body["elevation"]
+        assert elevation["status"] == state and elevation["revision"] is not None
+        assert body["metadata"]["gps"]["altitude_m"] == elevation["elevation_m"]
+        if state == "nodata":
+            assert elevation["elevation_m"] is None and "dem_nodata" in body["warnings"]
+        else:
+            assert elevation["elevation_m"] == pytest.approx(60 if row == 30 else 0, abs=1.5)
+            assert body["metadata"]["gps"]["altitude_source"] == elevation["source"]
     first = terrain.components(isolated)
     assert first["osm"].active.revision_id < first["dem"].active.revision_id < first["contours"].active.revision_id
     assert main(args) == 0 and terrain.components(isolated) == first

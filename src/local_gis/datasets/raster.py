@@ -134,6 +134,7 @@ class Elevation:
     elevation_m: float | None = None
     source: str = "Copernicus DEM GLO-30 DSM"
     units: str = "m"
+    method: str = "nearest pixel of the projected 30 m surface model"
     vertical_reference: str = VERTICAL
 
 

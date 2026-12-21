@@ -114,3 +114,21 @@ Implemented manual and explicit HTTPS GLO-30 acquisition, a projected local DEM,
 - `docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component all --download-dem --dry-run` resolved OSM metadata and estimated 4,929,070,413 bytes of additional terrain files plus 8,651,339,664 bytes of separate DB capacity at 20 m. Add OSM estimates independently. See the [operator checks](maintenance.md#verify-persistence).
 
 **Pending full-data validation.** The complete 19-tile mosaic, nationwide contour volume and runtime, full OSM plus terrain import and real three-location acceptance have not run. Use the README plan and operator checks with adequate capacity. The current CLI accepts the pinned AWS COG layout only. No consumer route or provider freshness fetch was added.
+
+## Prompt 05 · 2026-12-21
+
+Verified Prompt 04 in commit `77fbce8` and implemented single-point offline reverse geocoding in `local_gis.enrichment`. The FastAPI route calls the same validated coordinate lookup available to future batch clients. It uses a read-only repeatable-read transaction, revision-specific OSM tables, the packaged mainland coverage version and the existing GDAL sampler. No migration or source reimport was needed. The [API contract](api.md#get-reverse-geocode) records the hierarchy, radius and name rules, field provenance, nulls and warnings. Default radius is 500 m, maximum 5000 m and maximum returned candidates 20.
+
+| Verification | Observed result |
+| --- | --- |
+| `docker compose build gis` and `docker compose up -d --no-build --wait --wait-timeout 90 gis` | Rebuilt and started the service on the existing database volume. Health check passed. |
+| `python -m pytest -q` inside the final image on a separate Compose project with `networks.default.internal: true`, its own volume and temporary data mount | **70 passed, zero skipped**, 22.50 seconds. An initial run before service startup initialized this database had three baseline failures for missing tables. The successful run followed startup and migration. |
+| Real fixture OSM import, PostGIS and GDAL tests | Compared shared lookup and HTTP output. Verified accented and localized names, exact locality, containment, polygon hole, shared boundary and nested-area selection, equal-area and equal-distance ties, missing names, metric radius, outside mask (Spain, Azores, Madeira), absent data, zero elevation, known slope, nodata and request bounds. |
+| Fixture HTTP request `/reverse-geocode?lat=38.72&lon=-9.14&lang=en&radius_m=200` on the isolated API | Returned Município Teste, Lisbon and Test Cafe at 141.01904334 m. The complete response is in the API guide. |
+| Same request on the working service, then at (41.15, −8.61), (40.32, −7.61) and (32.65, −16.91) | Municipalities Lisbon, Porto and Covilhã. The mountain sample returned Unhais da Serra as sublocation. Madeira returned outside coverage. All four were HTTP 200. Mainland responses indicated DEM not imported. |
+| Read-only `EXPLAIN (COSTS OFF)` for the two spatial predicates with the Lisbon probe | PostGIS selected `admin_geom_idx` for covering geometry and `pois_geom_idx1` for the 200 m geography search on the working import. |
+| Live invalid latitude request followed by `docker compose logs --since 1m gis` | HTTP 422. The synthetic input marker was absent from the response and API logs. |
+
+To repeat the full suite on a running, initialized stack, use `docker compose exec -T gis python -m pytest -q`. For the new fixture cases alone, run `docker compose exec -T gis python -m pytest -q tests/integration/test_reverse.py tests/integration/test_terrain.py::test_manual_all_and_refresh`. The integration fixtures create their own temporary databases.
+
+Nationwide terrain acceptance remains outstanding. The working catalog had OSM available and terrain absent. Successful DEM sampling through this endpoint was verified on the generated projected raster fixture. Place labels depend on actual OSM coverage and tagging. Hosted CI was not run.
