@@ -1,5 +1,9 @@
 # Implementation status
 
+## Independent client handoff · 2026-12-21
+
+The [standalone API guide](../geoservice_handoff_API_guide.md) includes a synthetic GPX, curl calls for all five routes and a Python client for timestamp enrichment and map export. All four shell examples and the Python example ran against the local service. The batch returned the expected interpolated and unmatched items, and the renderer returned a PDF and a PNG. The route and request field lists matched deployed OpenAPI. The Madeira exclusion, invalid-coordinate error and wrong-content-type errors also passed. This documentation change required no service or data changes.
+
 ## V1 release handoff
 
 **2026-12-21 · Prompt 10.** All five public routes passed on a fresh synthetic installation using release code `e0f5f26`. The working installation has real mainland OSM revision 1. **Nationwide DEM, contour and hillshade acceptance is pending.** Basic OSM readiness alone does not establish topographic readiness. Earlier entries below describe what existed at each stage.
