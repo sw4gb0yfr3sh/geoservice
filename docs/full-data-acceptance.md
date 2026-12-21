@@ -9,6 +9,10 @@ Start in the WSL checkout with the private `.env` from the README and enough spa
 ```bash
 export DATA_ROOT
 DATA_ROOT=$(mktemp -d "$HOME/portugal-acceptance-XXXXXXXX")
+if [ "$(id -u)" != 1000 ]; then
+  # Install Ubuntu's acl package if setfacl is unavailable.
+  setfacl -m "u:1000:rwx,d:u:$(id -u):rwx" "$DATA_ROOT"
+fi
 export COMPOSE_PROJECT_NAME="gis-mainland-${DATA_ROOT##*-}"
 COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME,,}
 export API_PORT=18090

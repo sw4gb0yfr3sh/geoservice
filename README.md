@@ -58,6 +58,8 @@ bash tests/acceptance/fixture.sh
 
 Open `after/four-presets.jpg` in that directory for an overview or inspect the original `.png`, `.svg` and `.pdf` files for labels and print credits. This is a fictional landscape near Lisbon. For real geography use the import instructions below. The separate [mainland acceptance procedure](docs/full-data-acceptance.md) includes the dry run, manual or provider download, real location probes, offline rerun and cutover checks.
 
+On the WSL2 x86-64 release run the fixture occupied 180 KiB under `/data/global` and 17,462,963 bytes in PostgreSQL. Individual exports took 1.38–1.80 s. The GIS container reached 267 MiB after restart and rendering, excluding the database, Docker VM and build. For a full import, size the WSL filesystem and Docker virtual disk using the component dry runs below. Nationwide peak RAM and import time remain unmeasured.
+
 ## Inspect coverage and inventory
 
 Startup applies pending migrations, checks the packaged region, creates the geographic directories and refreshes the manifest. The only configured region is `europe/portugal/mainland`. No source acquisition runs on startup.

@@ -1,5 +1,46 @@
 # Implementation status
 
+## V1 release handoff
+
+**2026-12-21 · Prompt 10.** All five public routes passed on a fresh synthetic installation using release code `e0f5f26`. The working installation has real mainland OSM revision 1. **Nationwide DEM, contour and hillshade acceptance is pending.** Basic OSM readiness alone does not establish topographic readiness. Earlier entries below describe what existed at each stage.
+
+| Release check | Verification outcome |
+| --- | --- |
+| Clean checkout and migrations | Cloned the committed tree with no private environment, geography or volume. The fixture built with cached Docker dependencies, applied migrations through `004_terrain.sql` and returned healthy with all four components absent. PostgreSQL 17.12 and PostGIS 3.7.0 served the fixture on an internal-only Compose network. |
+| Real import and five API routes | Passed. Osmium, osm2pgsql, GDAL and PostGIS published synthetic OSM, two elevation tiles, 20 m contours and hillshade. Inventory and health agreed. One reverse lookup returned Município Teste and 161 m from the DEM. A batch retained capture order, the unmatched item and the island coordinates. Its interpolated GPX height was independently reported as 22.5 m. |
+| Style and print output | All four YAML presets validated against the published base interval. PyQGIS exported each to PNG, SVG and PDF before and after restart (24 exports). Distinct PNGs, map-frame aspect, source IDs, credits and binary formats passed. Inspection included four preset previews, rasterized street PDF and topographic SVG, separate route segments, contour labels and readable print credits. The padded fixture map extended beyond the tiny raster and correctly warned `partial_terrain`. A mounted street route color edit changed over 1,000 pixels to the requested color on the next render. |
+| Persistence, failure and recovery | The inventories were byte-identical across the DB and service restart. Lookups and all export formats succeeded again with egress blocked. The suite exercised failed refresh retaining the published revision and restored a real database dump, manifest and raster dependencies into a fresh target. The recovered service sampled the DEM, queried contours and rendered a topographic map. |
+| Suite and client documentation | **142 passed, zero skipped, in 70.95 s** on the clean checkout. All five shell/curl example blocks and all four Python example blocks in the API guide ran against the working service. Regression coverage includes an unavailable published OSM table, same-input repair, map override bounds in OpenAPI and structured validation errors. The service now identifies a sampled DEM using its cataloged provider. |
+| Resources | Synthetic geographic files occupied 180 KiB, the database 17,462,963 bytes, and observed exports took 1.38–1.80 s apiece. The GIS container's measured memory peak after restart and rendering was 280,084,480 bytes, excluding PostgreSQL and the host VM. The working OSM-only deployment measured 412 MiB of geographic files and 2,195,347,123 database bytes. National terrain storage and peak import RAM/time remain unmeasured. |
+| Real geography | Read-only checks on the existing deployment returned Lisboa, Porto, Reguengos de Monsaraz and Covilhã with DEM `not_imported`. Funchal, Ponta Delgada and Badajoz were outside. The installed PBF was `portugal-261219.osm.pbf`, 431,410,688 bytes, SHA-256 `a061e1d3077578425fd3fbf583e0d9c5565131f6ef507b73dbfb07f8be0f4386`. The December 21 metadata-only plan selected 19 terrain tiles totaling 649,419,096 bytes. No bulk acquisition was authorized or executed in the release pass. |
+| Deployment and remaining external checks | The working installation kept its previous image throughout the drill. Rebuild it to apply the release fixes. Hosted CI, a clean-cache image build, transfer to another PC and full-data recovery were not exercised in this pass. Image digests and direct packages are pinned. Future availability of direct Debian revisions and transitive packages depends on the distribution archive. |
+| Final checkout | Compose configuration validation and the live smoke script passed. Local documentation links, anchors and JSON examples validated. Git tracked no ignored files. The largest tracked file was the 148,763-byte mainland boundary. Private environment, GPX, backup, raster and preview paths were ignored. |
+
+### Start and check in WSL
+
+Run these commands in the WSL Linux checkout with Docker available. Preserve the existing environment file and database volume on an installed system.
+
+```bash
+cd ~/projects/geoservice
+mkdir -p data
+if [ ! -e .env ]; then
+  (umask 077; sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env.example > .env)
+fi
+docker compose config -q
+docker compose up -d --build --wait --wait-timeout 120
+curl -fsS http://127.0.0.1:8000/health
+docker compose exec -T gis python -m local_gis.cli datasets status europe/portugal/mainland
+bash tests/acceptance/fixture.sh
+```
+
+The fixture uses its own database, styles and data root and leaves an ignored preview directory. For real terrain, first run the plan below. Complete the [operator-controlled mainland acceptance](full-data-acceptance.md) on a dedicated target. It gives exact provider and local-file import commands, hillshade generation, real location checks, a network-isolated rerun and storage measurements. Record the source dates, samples, warnings and measured resources before signing off full coverage.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component all --download-dem --dry-run
+```
+
+Photo access or modification, EXIF writing, trail-node generation and routing are outside V1. Independent clients consume the five HTTP routes and retain responsibility for their own files. [Client examples](api.md) · [Backup, restore and transfer](maintenance.md) · [Style reference](map-styles.md)
+
 ## Prompt 01 · 2026-12-20
 
 Implemented and locally verified the platform only. Existing Git repository, branch and instructions were preserved. No geographic data was acquired. No domain routes or catalog tables exist.
