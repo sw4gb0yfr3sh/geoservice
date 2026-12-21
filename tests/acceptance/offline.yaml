@@ -1,0 +1,7 @@
+# Recreate the acceptance services on this network after the operator has imported data.
+services:
+  gis:
+    ports: !reset []
+networks:
+  default:
+    internal: true

@@ -39,7 +39,10 @@ def inventory(conn: psycopg.Connection, data_root: Path | None = None) -> Invent
                    CASE WHEN d.component='contours' THEN
                        to_regclass(a.layers->0->>'table') IS NOT NULL AND
                        to_regclass('terrain.contours') IS NOT NULL
-                   ELSE true END AS relations_present,
+                   WHEN d.component='osm' THEN NOT EXISTS (
+                       SELECT FROM jsonb_array_elements(a.layers) layer
+                       WHERE to_regclass(layer->>'table') IS NULL
+                   ) ELSE true END AS relations_present,
                    a.revision_id, a.source, a.layers, a.finished_at AS imported_at,
                    last.revision_id AS attempt_id, last.state, last.error,
                    last.started_at, last.finished_at

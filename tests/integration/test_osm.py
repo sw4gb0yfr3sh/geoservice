@@ -103,6 +103,16 @@ def test_osm(isolated, capsys, monkeypatch):
     capsys.readouterr()
     refreshed = status()["active"]
     assert refreshed["revision_id"] == active["revision_id"] + 1
+    with connect(isolated) as conn:
+        conn.execute("DROP VIEW osm.roads")
+        conn.execute(sql.SQL("DROP TABLE {}.roads").format(sql.Identifier(f"osm_r{refreshed['revision_id']}")))
+    # The filesystem mirror describes the last sync. Health detects the missing live table immediately.
+    assert not client.get("/health").json()["ready"]
+    assert main(args) == 0
+    capsys.readouterr()
+    repaired = status()
+    assert repaired["ready"] and repaired["active"]["revision_id"] > refreshed["revision_id"]
+    refreshed = repaired["active"]
 
     # Delete one outer member from the input. The existing views must survive validation failure.
     fixture(root, XML.replace('ref="102" role="outer"', 'ref="999" role="outer"'))

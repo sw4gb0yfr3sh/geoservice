@@ -79,6 +79,20 @@ def synthetic_town(directory):
     return xml
 
 
+def import_test_terrain(monkeypatch, tmp_path):
+    monkeypatch.setattr(fixture, "WEST", -9.17)
+    monkeypatch.setattr(fixture, "NORTH", 38.74)
+    local = tmp_path / "tiles"
+    fixture.synthetic(local, monkeypatch, surface=landscape)
+    def mask(conn):
+        return conn.execute("""SELECT ST_AsText(g), ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g), ST_Area(g)
+            FROM (SELECT ST_Transform(ST_MakeEnvelope(-9.169,38.708,-9.105,38.739,4326),3763) g) m""").fetchone()
+    monkeypatch.setattr(terrain, "cutline", mask)
+    assert main(fixture.COMMAND + ["dem", "--dem-dir", str(local)]) == 0
+    assert main(fixture.COMMAND + ["contours"]) == 0
+    assert main(fixture.COMMAND + ["hillshade"]) == 0
+
+
 def test_maps(isolated, monkeypatch, tmp_path):
     client = TestClient(create_app(isolated))
     response = post(client)
@@ -94,17 +108,7 @@ def test_maps(isolated, monkeypatch, tmp_path):
         assert timed.status_code == 503 and timed.json()["code"] == "render_timeout"
     response = post(client, "topographic")
     assert response.status_code == 503 and response.json()["code"] == "dem_unavailable"
-    monkeypatch.setattr(fixture, "WEST", -9.17)
-    monkeypatch.setattr(fixture, "NORTH", 38.74)
-    local = tmp_path / "tiles"
-    fixture.synthetic(local, monkeypatch, surface=landscape)
-    def mask(conn):
-        return conn.execute("""SELECT ST_AsText(g), ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g), ST_Area(g)
-            FROM (SELECT ST_Transform(ST_MakeEnvelope(-9.169,38.708,-9.105,38.739,4326),3763) g) m""").fetchone()
-    monkeypatch.setattr(terrain, "cutline", mask)
-    assert main(fixture.COMMAND + ["dem", "--dem-dir", str(local)]) == 0
-    assert main(fixture.COMMAND + ["contours"]) == 0
-    assert main(fixture.COMMAND + ["hillshade"]) == 0
+    import_test_terrain(monkeypatch, tmp_path)
     subprocess.run([sys.executable, "-X", "faulthandler", str(Path(__file__).with_name("check_map_symbols.py"))], check=True, timeout=40)
     previews = Path(os.environ.get("MAP_TEST_PREVIEWS", tmp_path))
     def export(style, fmt="png", suffix="", **fields):

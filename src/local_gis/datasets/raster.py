@@ -145,8 +145,9 @@ def sample_elevation(root: Path, dem: Dataset, *, lat: float, lon: float) -> Ele
     if not dem.active:
         return Elevation("not_imported")
     revision = dem.active.revision_id
+    source = dem.active.source.provider
     if not dem.ready:
-        return Elevation("unavailable", revision)
+        return Elevation("unavailable", revision, source=source)
     path = root / "global" / REGION / dem.active.layers[0].file
     with gdal.ExceptionMgr(), osr.ExceptionMgr(), gdal.config_options(LOCAL):
         try:
@@ -154,16 +155,16 @@ def sample_elevation(root: Path, dem: Dataset, *, lat: float, lon: float) -> Ele
                 src = wgs84()
                 dst = ds.GetSpatialRef()
                 if not dst or dst.GetAuthorityCode(None) != "3763" or ds.RasterCount != 1:
-                    return Elevation("unavailable", revision)
+                    return Elevation("unavailable", revision, source=source)
                 dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
                 x, y, _ = osr.CoordinateTransformation(src, dst).TransformPoint(lon, lat)
                 col, row = gdal.ApplyGeoTransform(gdal.InvGeoTransform(ds.GetGeoTransform()), x, y)
                 if not (0 <= col < ds.RasterXSize and 0 <= row < ds.RasterYSize):
-                    return Elevation("outside_raster", revision)
+                    return Elevation("outside_raster", revision, source=source)
                 band = ds.GetRasterBand(1)
                 value = float(band.ReadAsArray(int(col), int(row), 1, 1)[0, 0])
                 if value == band.GetNoDataValue() or not math.isfinite(value):
-                    return Elevation("nodata", revision)
-                return Elevation("ok", revision, value)
+                    return Elevation("nodata", revision, source=source)
+                return Elevation("ok", revision, value, source=source)
         except RuntimeError:
-            return Elevation("unavailable", revision)
+            return Elevation("unavailable", revision, source=source)

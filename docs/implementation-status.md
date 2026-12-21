@@ -159,7 +159,7 @@ Added one strict version 1 style model and four complete, commented operator pre
 | `docker run --rm --network none geoservice-gis python -m local_gis.cli styles validate --base-interval-m 20` | All four packaged presets passed without DB credentials or networking. |
 | `docker compose run --rm gis python -m pytest -q` | **133 passed, zero skipped**, 28.00 s. Tested fresh reads after edits, output overrides, annotated defaults, invalid layouts and fields, unsupported class symbols, duplicate IDs and keys, file confinement and YAML limits. An initial duplicate-ID test serialized a shared dictionary as a YAML alias and triggered the alias check first. Independently copying that fixture exercised the intended ID check. |
 | Real fixture terrain publication in `tests/integration/test_terrain.py` | Topographic validated against the published 20 m base and failed after explicit 40 m regeneration. Minimalist passed with dormant contours. |
-| Inspected the installed Qt font database and PyQGIS bindings in the GIS container | QGIS 3.40.6-Bratislava, all three allowlisted DejaVu families, PAL repeat-distance units, scale thresholds and priority present. See the [version-specific API mappings](map-styles.md#renderer-contract-for-prompt-08). |
+| Inspected the installed Qt font database and PyQGIS bindings in the GIS container | QGIS 3.40.6-Bratislava, all three allowlisted DejaVu families, PAL repeat-distance units, scale thresholds and priority present. See the [version-specific API mappings](map-styles.md#renderer-contract). |
 
 Prompt 08 owns actual map rendering, label placement, credit fit, distinct appearance and PNG/PDF/SVG visual inspection. Hosted CI was not run.
 

@@ -46,6 +46,14 @@ def test_public_contract():
     assert set(paths) == {"/health", "/datasets", "/reverse-geocode", "/geocode/track", "/maps/gpx"}
     for path in paths:
         assert {"200", "503", "500"} <= paths[path]["post" if path in ("/geocode/track", "/maps/gpx") else "get"]["responses"].keys()
+    health = paths["/health"]["get"]["responses"]
+    assert health["422"]["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
+    assert "X-Update-Check" in health["200"]["headers"]
+    form = paths["/maps/gpx"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    for field, bounds in [("width_px", (256, 8192)), ("height_px", (256, 8192)),
+                          ("dpi", (72, 600)), ("padding_m", (10, 50000))]:
+        number = next(t for t in form["properties"][field]["anyOf"] if t["type"] != "null")
+        assert (number["minimum"], number["maximum"]) == bounds
     assert client.post("/health").json()["code"] == "method_not_allowed"
     assert client.get("/missing").json()["code"] == "not_found"
     for path in ("/docs", "/redoc"):

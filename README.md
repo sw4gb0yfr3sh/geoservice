@@ -1,56 +1,30 @@
 # Local GIS · mainland Portugal
 
-FastAPI exposes local PostgreSQL/PostGIS health and a mainland Portugal dataset inventory. A manual command downloads or reads a Portugal OSM snapshot, extracts mainland context and publishes validated PostGIS layers. The initial catalog is empty. The terrain importer prepares a local Copernicus DEM, indexed PostGIS contours and optional hillshade. Coordinate lookup uses the published OSM layers and samples the local DEM when available.
+A self-hosted geographic backend for two independent clients. An EXIF/IPTC/XMP client sends coordinates or capture timestamps and receives GPS, elevation and place suggestions. A map client sends a GPX track and receives a finished PNG, SVG or PDF. The service runs on WSL2 and Docker Compose. Geographic requests use locally published data.
 
-## Look up a point
+| HTTP route | Client result |
+| --- | --- |
+| `GET /health` | Liveness, schema, per-component readiness and cached freshness |
+| `GET /datasets` | Sources, coverage, revisions, layers, file paths and credits |
+| `GET /reverse-geocode` | Administrative areas, nearby named features and local DEM height |
+| `POST /geocode/track` | Ordered timestamp matches with GPX heights and independent geographic enrichment |
+| `POST /maps/gpx` | A projected map from one of four editable presets |
 
-With the service running and OSM imported, request a WGS84 point by named latitude and longitude. This example asks for English names and candidates within 200 metres.
-
-```bash
-curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14&lang=en&radius_m=200'
+```text
+Windows client → localhost:8000 → FastAPI (gis)
+                                  ├── PostGIS (db) → named volume: vectors, contours and catalog
+                                  ├── /data → WSL files: raw inputs, raster revisions and manifests
+                                  └── offscreen PyQGIS worker → map bytes returned to client
+                                      ↑ local styles, vectors and terrain
 ```
 
-The response includes the covering municipality or parish when mapped, nearby named features with distances, and optional Copernicus surface elevation. Independent metadata clients can use the GPS and location suggestions and review candidate keywords. An empty OSM catalog returns HTTP 503 for a mainland point. Missing DEM data leaves the place lookup available. [Response example, field mapping and coverage rules](docs/api.md#get-reverse-geocode)
-
-## Match capture times to a GPX track
-
-Submit the GPX and an ordered list of capture IDs and times. The response retains the matched position, time bracket, GPX height and local place metadata for each capture. An EXIF client can review the suggestions and decide which fields to write.
-
-```bash
-curl -fsS http://127.0.0.1:8000/geocode/track \
-  -F 'gpx=@tests/fixtures/timestamp-track.xml;type=application/gpx+xml' \
-  -F 'options={"timestamps":[{"id":"frame-1","captured_at":"2025-01-02T10:00:02.500Z"}]}'
-```
-
-For this synthetic fixture the position falls one quarter of the way between samples ten seconds apart. With an empty OSM catalog the response still includes that position and marks the item `data_unavailable`. [Python client example, timezone rules and resource limits](docs/api.md#post-geocodetrack)
-
-## Edit and validate map styles
-
-Choose an editable YAML preset in [styles/](styles/). Minimalist emphasizes the route, topographic combines terrain and paths, street emphasizes roads and buildings, and monochrome uses grayscale with a dashed route. Each field includes its units, bounds or choices beside the shipped value. Compose mounts the directory so edits take effect on the next style load.
-
-```bash
-docker compose exec -T gis python -m local_gis.cli styles validate
-docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
-```
-
-The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. The renderer reads the selected file on each request.
-
-## Render a GPX map
-
-With OSM published, export the supplied synthetic two-segment route. Times are optional for maps. This curl command writes the returned PNG to the client's ignored output directory.
-
-```bash
-mkdir -p outputs
-curl -fsS http://127.0.0.1:8000/maps/gpx \
-  -F 'gpx=@tests/fixtures/map-track.xml;type=application/gpx+xml' \
-  -F 'style=street' -F 'format=png' -F 'title=Lisboa' -o outputs/lisboa.png
-```
-
-Choose `format=svg` or `format=pdf` for print and illustration workflows. The topographic defaults require the local DEM, contours and optional hillshade to be imported. The service removes each job's temporary files after delivering the bytes. [Map request fields, coverage headers and troubleshooting](docs/api.md#post-mapsgpx) · [Generate four synthetic sample maps](docs/map-styles.md#reading-exports)
+A clean installation starts with empty dataset slots. The release fixture exercises all five routes. On 2026-12-21 the operator deployment had real mainland OSM. Full mainland terrain acceptance is pending. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
 
 ## Start in WSL2
 
-Use Ubuntu on WSL2 with Git, OpenSSL, Python 3 and a current Docker Compose plugin. Enable [Docker Desktop WSL integration](https://docs.docker.com/desktop/features/wsl/) for Ubuntu, or use Docker Engine inside Ubuntu. Run these commands in the Linux checkout under `~/projects/geoservice`. For another checkout use `git clone <repository-url> ~/projects/geoservice` first. The pinned images target Linux x86-64.
+From an administrator PowerShell on Windows, install Ubuntu with `wsl --install -d Ubuntu` if needed. Restart when prompted and confirm version 2 with `wsl -l -v`. Enable Docker Desktop's WSL integration for Ubuntu, or use Docker Engine inside the distro. The tested images target Linux x86-64. [Microsoft WSL installation](https://learn.microsoft.com/en-us/windows/wsl/install) · [Docker WSL integration](https://docs.docker.com/desktop/features/wsl/)
+
+In Ubuntu, use Git, curl, OpenSSL, Python 3 and Docker Compose with support for `--wait` and the `!reset` override tag. To clone, substitute your repository URL in `git clone <repository-url> ~/projects/geoservice`, or clone your transferred Git bundle into that directory. Work under the Linux filesystem. The container runs as UID 1000 and needs write access to the chosen host data directory.
 
 ```bash
 cd ~/projects/geoservice
@@ -73,6 +47,16 @@ Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/red
 
 - **HTTP 200** with `status: ok` and `ready: false` means the platform works and geographic data is unavailable. This is expected on first start. Basic geographic readiness requires a published OSM revision. Check individual terrain components separately.
 - **HTTP 503** with `database_unavailable` means check the database container and credentials. For `schema_unavailable`, check migration history and PostGIS. Run `docker compose exec gis python -m local_gis.db.migrate` to apply pending files. Health reads the catalog and checks local raster presence and size offline.
+
+## Quickstart with synthetic data
+
+From the checkout, run the disposable fixture drill. It builds the GIS image, starts a new PostGIS volume, imports an invented town and two small elevation tiles, then calls the running API over HTTP. It renders all four styles in all three formats, repeats the checks after restart with external networking blocked, tests a live style edit and runs pytest. Its generated password, database and data root are separate from the operator service. It removes the temporary project and leaves results in the printed `outputs/release-*/` directory. A first image build needs network access. The drill uses the shipped preset defaults. On WSL accounts with a UID other than 1000, install the Ubuntu `acl` package for the disposable mount permissions.
+
+```bash
+bash tests/acceptance/fixture.sh
+```
+
+Open `after/four-presets.jpg` in that directory for an overview or inspect the original `.png`, `.svg` and `.pdf` files for labels and print credits. This is a fictional landscape near Lisbon. For real geography use the import instructions below. The separate [mainland acceptance procedure](docs/full-data-acceptance.md) includes the dry run, manual or provider download, real location probes, offline rerun and cutover checks.
 
 ## Inspect coverage and inventory
 
@@ -160,6 +144,52 @@ For a **network-enabled bulk import**, use `--component all --download-dem` with
 Required notice for modified GLO-30 products, in addition to the DGT credit above
 
 > produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+## Look up a point
+
+With the service running and OSM imported, request a WGS84 point by named latitude and longitude. This example asks for English names and candidates within 200 metres.
+
+```bash
+curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14&lang=en&radius_m=200'
+```
+
+The response includes the covering municipality or parish when mapped, nearby named features with distances, and optional Copernicus surface elevation. Independent metadata clients can use the GPS and location suggestions and review candidate keywords. An empty OSM catalog returns HTTP 503 for a mainland point. Missing DEM data leaves the place lookup available. [Response example, field mapping and coverage rules](docs/api.md#get-reverse-geocode)
+
+## Match capture times to a GPX track
+
+Submit the GPX and an ordered list of capture IDs and times. The response retains the matched position, time bracket, GPX height and local place metadata for each capture. An EXIF client can review the suggestions and decide which fields to write.
+
+```bash
+curl -fsS http://127.0.0.1:8000/geocode/track \
+  -F 'gpx=@tests/fixtures/timestamp-track.xml;type=application/gpx+xml' \
+  -F 'options={"timestamps":[{"id":"frame-1","captured_at":"2025-01-02T10:00:02.500Z"}]}'
+```
+
+For this synthetic fixture the position falls one quarter of the way between samples ten seconds apart. With an empty OSM catalog the response still includes that position and marks the item `data_unavailable`. [Python client example, timezone rules and resource limits](docs/api.md#post-geocodetrack)
+
+## Edit and validate map styles
+
+Choose an editable YAML preset in [styles/](styles/). Minimalist emphasizes the route, topographic combines terrain and paths, street emphasizes roads and buildings, and monochrome uses grayscale with a dashed route. Each field includes its units, bounds or choices beside the shipped value. Compose mounts the directory so edits take effect on the next style load.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli styles validate
+docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
+```
+
+The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. The renderer reads the selected file on each request.
+
+## Render a GPX map
+
+With OSM published, export the supplied synthetic two-segment route. Times are optional for maps. This curl command writes the returned PNG to the client's ignored output directory.
+
+```bash
+mkdir -p outputs
+curl -fsS http://127.0.0.1:8000/maps/gpx \
+  -F 'gpx=@tests/fixtures/map-track.xml;type=application/gpx+xml' \
+  -F 'style=street' -F 'format=png' -F 'title=Lisboa' -o outputs/lisboa.png
+```
+
+Choose `format=svg` or `format=pdf` for print and illustration workflows. The topographic defaults require the local DEM, contours and optional hillshade to be imported. The service cleans up each private render directory before returning the bytes. [Map request fields, coverage headers and troubleshooting](docs/api.md#post-mapsgpx) · [Generate four synthetic sample maps](docs/map-styles.md#reading-exports)
 
 ## Configuration and operations
 

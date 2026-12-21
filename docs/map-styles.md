@@ -43,7 +43,7 @@ route:
 - **Print fewer contours.** With a generated 20 m base, set topographic `interval_m: 40` and `major_interval_m: 200`. Set `minor.visible: false` for index lines only. Set it back to true for 40 m intermediate lines. Set `major.labels: true`, `major.repeat_mm: 55` and `major.max_scale_denominator: 50000` to request index labels roughly every 55 print mm through 1:50000. The same three controls on `minor` act independently. A 30 m display interval cannot select regularly spaced levels from a 20 m base.
 - **Change the page.** Set `width_px: 2100`, `height_px: 1500`, `dpi: 200` and `margin_mm: 8` inside `page`. This yields a 266.7 × 190.5 mm page. Set `padding_m: 400` for additional ground context and `layout.title.align: left` for a left-aligned header. To swap the scale bar and legend, exchange their corner values together before validating.
 
-## Renderer contract for Prompt 08
+## Renderer contract
 
 Each request reads the current preset once. The subprocess checks its enabled contour interval against the published base and reads the data and credits from one repeatable-read catalog snapshot. PyQGIS renders the local basemap and PAL labels. A Qt painter places the route above those labels and prints the title, key, scale, north arrow and credits on the same page. PNG, SVG and PDF use the same measured map frame. [QGIS custom painter job](https://api.qgis.org/api/3.40/classQgsMapRendererCustomPainterJob.html)
 

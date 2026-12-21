@@ -93,7 +93,8 @@ def import_osm(settings: Settings, local: Path | None, expected: str | None,
             return
         base = layout(settings.data_root)
         raw = base / "raw/osm"
-        active = next(d.active for d in region.datasets if d.component == "osm")
+        dataset = next(d for d in region.datasets if d.component == "osm")
+        active = dataset.active
         source = None
         # A repeat import can reuse previously inspected bytes. For a local
         # snapshot, hash the operator input as well as the content-addressed copy.
@@ -140,7 +141,7 @@ def import_osm(settings: Settings, local: Path | None, expected: str | None,
         return stage(settings, conn, revision, path, base, schema)
 
     try:
-        revision = publish(settings, "osm", source, build, skip_matching=not force)
+        revision = publish(settings, "osm", source, build, skip_matching=not force and (dataset.ready or active is None))
     except BaseException:
         # Promotion renames the schema inside the transaction. Only the original
         # staging name from this attempt may be removed, after rollback.

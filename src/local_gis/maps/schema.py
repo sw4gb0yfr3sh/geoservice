@@ -31,13 +31,18 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+PagePixels = Annotated[int, Field(ge=256, le=8192)]
+PageDpi = Annotated[int, Field(ge=72, le=600)]
+ExtentPadding = Annotated[float, Field(ge=10, le=50000)]
+
+
 class Page(Model):
-    width_px: Annotated[int, Field(ge=256, le=8192)]
-    height_px: Annotated[int, Field(ge=256, le=8192)]
-    dpi: Annotated[int, Field(ge=72, le=600)]
+    width_px: PagePixels
+    height_px: PagePixels
+    dpi: PageDpi
     margin_mm: Annotated[float, Field(ge=2, le=30)]
     background: Color
-    padding_m: Annotated[float, Field(ge=10, le=50000)]
+    padding_m: ExtentPadding
     min_extent_m: Annotated[float, Field(ge=50, le=100000)]
 
     @model_validator(mode="after")

@@ -116,7 +116,11 @@ def create_app(settings: Settings) -> FastAPI:
 
     errors = {503: {"model": Unavailable}, 500: {"model": Error}}
 
-    @app.get("/health", responses=errors)
+    @app.get("/health", responses={
+        **errors, 422: {"model": Error},
+        200: {"headers": {"X-Update-Check": {"description": "Present on an explicit check.",
+              "schema": {"type": "string", "enum": ["updated", "cached", "in_progress"]}}}},
+    })
     def health(response: Response, check_updates: bool = False) -> Health:
         """Local health with cached freshness. Explicit check_updates applies a TTL and single-flight guard."""
         result = read_catalog(response if check_updates else None)

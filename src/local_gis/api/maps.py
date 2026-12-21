@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from local_gis.api.uploads import read_upload
 from local_gis.enrichment.point import LookupFailure
-from local_gis.maps.schema import Preset
+from local_gis.maps.schema import ExtentPadding, PageDpi, PagePixels, Preset
 from local_gis.maps.styles import StyleError, load_style
 
 MIME = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
@@ -26,10 +26,10 @@ class MapOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     style: Preset
     format: Literal["png", "svg", "pdf"]
-    width_px: int | None = None
-    height_px: int | None = None
-    dpi: int | None = None
-    padding_m: float | None = None
+    width_px: PagePixels | None = None
+    height_px: PagePixels | None = None
+    dpi: PageDpi | None = None
+    padding_m: ExtentPadding | None = None
     title: str = Field(default="", max_length=120)
 
     @field_validator("title")
