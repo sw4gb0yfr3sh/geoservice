@@ -12,3 +12,4 @@
 !tests/fixtures/*.osm.xml
 !tests/fixtures/timestamp-track.xml
 !styles/*.yaml
+!tests/fixtures/map-track.xml

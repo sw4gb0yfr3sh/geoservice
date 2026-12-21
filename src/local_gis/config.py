@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     track_max_timestamps: int = Field(default=1000, ge=1, le=5000)
     track_timeout_seconds: int = Field(default=60, ge=1, le=300)
 
+    render_timeout_seconds: int = Field(default=60, ge=1, le=300)
+    map_max_pixels: int = Field(default=16000000, ge=65536, le=16000000)
+    map_feature_limit: int = Field(default=50000, ge=1, le=200000)
+
     @field_validator("data_root")
     @classmethod
     def absolute_root(cls, value: Path) -> Path:

@@ -33,7 +33,20 @@ docker compose exec -T gis python -m local_gis.cli styles validate
 docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
 ```
 
-The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. Map rendering and visual acceptance are scheduled for Prompt 08.
+The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. The renderer reads the selected file on each request.
+
+## Render a GPX map
+
+With OSM published, export the supplied synthetic two-segment route. Times are optional for maps. This curl command writes the returned PNG to the client's ignored output directory.
+
+```bash
+mkdir -p outputs
+curl -fsS http://127.0.0.1:8000/maps/gpx \
+  -F 'gpx=@tests/fixtures/map-track.xml;type=application/gpx+xml' \
+  -F 'style=street' -F 'format=png' -F 'title=Lisboa' -o outputs/lisboa.png
+```
+
+Choose `format=svg` or `format=pdf` for print and illustration workflows. The topographic defaults require the local DEM, contours and optional hillshade to be imported. The service removes each job's temporary files after delivering the bytes. [Map request fields, coverage headers and troubleshooting](docs/api.md#post-mapsgpx) · [Generate four synthetic sample maps](docs/map-styles.md#reading-exports)
 
 ## Start in WSL2
 

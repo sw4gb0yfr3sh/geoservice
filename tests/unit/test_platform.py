@@ -43,9 +43,9 @@ def test_db_errors_do_not_echo_inputs(monkeypatch, caplog):
 def test_public_contract():
     client = TestClient(api.create_app(Settings(db_password="test")))
     paths = client.get("/openapi.json").json()["paths"]
-    assert set(paths) == {"/health", "/datasets", "/reverse-geocode", "/geocode/track"}
+    assert set(paths) == {"/health", "/datasets", "/reverse-geocode", "/geocode/track", "/maps/gpx"}
     for path in paths:
-        assert {"200", "503", "500"} <= paths[path]["post" if path == "/geocode/track" else "get"]["responses"].keys()
+        assert {"200", "503", "500"} <= paths[path]["post" if path in ("/geocode/track", "/maps/gpx") else "get"]["responses"].keys()
     assert client.post("/health").json()["code"] == "method_not_allowed"
     assert client.get("/missing").json()["code"] == "not_found"
     for path in ("/docs", "/redoc"):

@@ -1,0 +1,117 @@
+"""Private, one-job-at-a-time render subprocess. No native QGIS imports in the API."""
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Request, Response
+from starlette.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from local_gis.api.uploads import read_upload
+from local_gis.enrichment.point import LookupFailure
+from local_gis.maps.schema import Preset
+from local_gis.maps.styles import StyleError, load_style
+
+MIME = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+log = logging.getLogger(__name__)
+
+
+class MapOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    style: Preset
+    format: Literal["png", "svg", "pdf"]
+    width_px: int | None = None
+    height_px: int | None = None
+    dpi: int | None = None
+    padding_m: float | None = None
+    title: str = Field(default="", max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def plain_title(cls, value):
+        if value and not value.isprintable():
+            raise ValueError("Use a single printable line.")
+        return value
+
+
+async def run_worker(root, settings):
+    env = os.environ.copy()
+    env.update({k.upper(): str(getattr(settings, k)) for k in (
+        "db_host", "db_port", "db_name", "db_user", "db_timeout_seconds", "data_root",
+        "gpx_max_elements", "gpx_max_points", "render_timeout_seconds", "map_feature_limit")})
+    env.update(DB_PASSWORD=settings.db_password.get_secret_value(), HOME=str(root), TMPDIR=str(root),
+               XDG_CACHE_HOME=str(root), XDG_CONFIG_HOME=str(root), QT_QPA_PLATFORM="offscreen",
+               QGIS_CUSTOM_CONFIG_PATH=str(root), PROJ_NETWORK="OFF", OPENBLAS_NUM_THREADS="1")
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "local_gis.maps.worker", cwd=root, env=env,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        async with asyncio.timeout(settings.render_timeout_seconds):
+            await proc.wait()
+    except TimeoutError:
+        raise LookupFailure(503, "render_timeout", "Reduce map size or detail and retry.") from None
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    if proc.returncode or not (root / "result.json").is_file():
+        log.error("Map worker exit status %s", proc.returncode)
+        raise LookupFailure(503, "renderer_failed", "Check worker resources and the offscreen QGIS installation.")
+    result = json.loads((root / "result.json").read_text())
+    if "error" in result:
+        if "diagnostic" in result:
+            log.error("Map worker failure %s", result["diagnostic"])
+        raise LookupFailure(result["status"], result["error"], result["message"])
+    return result
+
+
+def register_maps(app, settings, error_model):
+    busy = asyncio.Lock()
+    schema = MapOptions.model_json_schema()
+    schema["properties"]["gpx"] = {"type": "string", "format": "binary"}
+    schema["required"].append("gpx")
+    responses = {s: {"model": error_model} for s in (413, 415, 422, 429, 500, 503)}
+    responses[200] = {"content": {v: {"schema": {"type": "string", "format": "binary"}} for v in MIME.values()},
+                      "headers": {name: {"schema": {"type": "string"}} for name in
+                                  ("X-Map-CRS", "X-Map-Bbox", "X-Map-Frame", "X-Map-Style", "X-Map-Sources", "X-Map-Warnings")}}
+
+    @app.post("/maps/gpx", response_class=Response, responses=responses, openapi_extra={
+        "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": schema}}}})
+    async def map_gpx(request: Request):
+        """Render GPX track geometry using the selected local preset and published datasets."""
+        if busy.locked():
+            raise LookupFailure(429, "renderer_busy", "One map is in progress. Retry after it completes.")
+        async with busy:
+            data, fields = await read_upload(request, settings, max_fields=7, field_bytes=4096,
+                                             timeout=settings.render_timeout_seconds)
+            try:
+                opts = MapOptions.model_validate(fields)
+                style = await run_in_threadpool(load_style, opts.style)
+                page = style.output_page(**opts.model_dump(include={"width_px", "height_px", "dpi", "padding_m"}))
+            except StyleError:
+                raise LookupFailure(503, "invalid_style", "Run styles validate and repair the installed preset.") from None
+            except ValidationError:
+                raise LookupFailure(422, "invalid_map_options", "Check style, format, title and page bounds in /docs.") from None
+            if page.width_px * page.height_px > settings.map_max_pixels:
+                raise LookupFailure(413, "map_pixel_limit", "Reduce width_px or height_px.")
+            style.page = page
+            with tempfile.TemporaryDirectory(prefix="local-gis-map-") as work:
+                root = Path(work)
+                await run_in_threadpool((root / "input.gpx").write_bytes, data.getbuffer())
+                (root / "job.json").write_text(json.dumps({"style": style.model_dump(), "format": opts.format,
+                                                          "title": opts.title}))
+                result = await run_worker(root, settings)
+                output = await run_in_threadpool((root / "map").read_bytes)
+            return Response(output, media_type=MIME[opts.format], headers={
+                "Content-Disposition": f'attachment; filename="route-{style.id}.{opts.format}"',
+                "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": "EPSG:3763",
+                "X-Map-Frame": ",".join(map(str, result["frame"])),
+                "X-Map-Bbox": ",".join(f"{n:.3f}" for n in result["bbox"]),
+                "X-Map-Sources": json.dumps(result["sources"], separators=(",", ":")),
+                "X-Map-Warnings": ",".join(result["warnings"])})

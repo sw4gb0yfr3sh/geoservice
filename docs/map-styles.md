@@ -6,7 +6,7 @@ The four files in `styles/` are both the editable presets and the complete worke
 | --- | --- | --- |
 | [minimalist](../styles/minimalist.yaml) | A route on quiet ivory ground | Brick-red 1.3 mm line, low-detail context, endpoint markers and legend hidden |
 | [topographic](../styles/topographic.yaml) | Read the shape of the terrain along a route | Serif labels, shaded relief, woodland, path classes, 20 m contours with labeled 100 m index lines |
-| [street](../styles/street.yaml) | Identify streets and nearby places | Building footprints, stronger road hierarchy, street and POI labels, blue route |
+| [street](../styles/street.yaml) | Identify streets and nearby places | Building footprints, stronger road hierarchy, street and place labels, blue route; POI markers available on demand |
 | [monochrome](../styles/monochrome.yaml) | Print on a grayscale device | Neutral fills, line weights, dark dashed core on white casing, circle and square endpoints |
 
 ## Validate and reload
@@ -45,16 +45,16 @@ route:
 
 ## Renderer contract for Prompt 08
 
-The renderer should load once per request with `load_style(preset_id, directory)` and pass the active contour base to `style.check_contours(base_interval_m)` when available. Resolve data layers from the same ready catalog snapshot used for credits. Use the resulting typed object for the render job. Prompt 07 supplies configuration validation; visual and export acceptance require the headless renderer in Prompt 08.
+Each request reads the current preset once. The subprocess checks its enabled contour interval against the published base and reads the data and credits from one repeatable-read catalog snapshot. PyQGIS renders the local basemap and PAL labels. A Qt painter places the route above those labels and prints the title, key, scale, north arrow and credits on the same page. PNG, SVG and PDF use the same measured map frame. [QGIS custom painter job](https://api.qgis.org/api/3.40/classQgsMapRendererCustomPainterJob.html)
 
 | YAML fields | Mapping to PyQGIS behavior |
 | --- | --- |
 | `version`, `id` | Select the version 1 parser and confirm the file's identity. Preserve the applied ID for response metadata. |
-| `page.width_px`, `height_px`, `dpi`, `margin_mm`, `background` | Set a QGIS print layout page in millimetres using `25.4 × pixels / dpi`, set export DPI, inset content and use the explicit opaque ground for the page and map. Same physical page for PDF/SVG. Sides 256–8192 px, 72–600 DPI, at most 16 million pixels, at least 90 × 90 mm after 2–30 mm margins. |
+| `page.width_px`, `height_px`, `dpi`, `margin_mm`, `background` | Size the Qt output device in millimetres using `25.4 × pixels / dpi`, set export DPI, inset content and use the explicit opaque ground for the page and map. Same physical page for PDF/SVG. Sides 256–8192 px, 72–600 DPI, at most 16 million pixels, at least 90 × 90 mm after 2–30 mm margins. |
 | `page.min_extent_m`, `padding_m` | Transform the route to EPSG:3763, center the bounds, grow each axis to the specified minimum, add padding per edge, then expand the shorter axis to fit the actual map frame aspect. Account for header and footer and keep route symbols inside the frame. |
 | `layout.font`, `ink`, `panel`, `furniture_size_pt` | Use the selected local Qt font for all text. Resolve by installed family, fall back to DejaVu Sans, and report a font error if neither is installed. Ink supplies furniture text and marks, panel supplies corner backgrounds and alternating bar fill. Use point sizes for captions. All three permitted DejaVu families are present in the service image. |
 | `layout.title.visible/align/size_pt` | Use a plain-text layout label above the map when requested and enabled. Measure the header and apply horizontal alignment. |
-| `layout.legend`, `north_arrow`, `scale_bar` with `visible/corner` | Anchor visible furniture inside the chosen map corners. Build a compact key from active symbols including route, use a local layout shape and N caption for grid north, and link a metric scale bar to the projected map item. Choose readable m/km divisions for the extent. Visible furniture must have distinct corners. Measure boxes at render time and report insufficient space if necessary. [QGIS scale bar](https://api.qgis.org/api/3.40/classQgsLayoutItemScaleBar.html) |
+| `layout.legend`, `north_arrow`, `scale_bar` with `visible/corner` | Anchor furniture beside the selected map corners in measured top and bottom bands. The key shows a representative symbol per populated layer and contour tier. The grid-north triangle points up. The divided scale bar uses 1, 2 or 5 × a power of ten in projected metres, converted to pixels using the final frame resolution. Band reservation protects route endpoints and labels from furniture. Enlarge the page if text or credits cannot fit. |
 | `layout.attribution.align/size_pt/color/background` | Reserve a full-width opaque footer below the map. Wrap and measure complete credits as plain text at 8–14 pt, with a minimum sRGB luminance contrast ratio of 4.5:1. Include © OpenStreetMap contributors and the written `https://www.openstreetmap.org/copyright`, the catalog's required terrain/derivative notice for terrain used, and DGT coverage credit when used. Refuse an output that cannot fit mandatory credits. [Source and attribution guide](data-sources.md) |
 | `layers[].id/visible/opacity` | Sequence is bottom first. Apply fractional opacity to the whole logical layer including its labels; use the QGIS map layer list in reverse order when QGIS expects first-on-top. Require exactly one of each ID. Query visible geometry from the published revision by extent. Route and endpoint overlays always draw above basemap symbols and labels. |
 | Vector `symbol`, `classes`, `fill/stroke/width_mm/diameter_mm` | Create simple QGIS fill, line or circle marker symbols as applicable. A class entry fully replaces the layer's symbol for that class; unmatched features use the base symbol. Width and diameter are print millimetres. Vector pen/brush colors are explicit and opaque before layer opacity. |
@@ -67,4 +67,18 @@ The renderer should load once per request with `load_style(preset_id, directory)
 
 **Layer sources.** `landcover` and `buildings` use the corresponding OSM polygons. `water_lines` and `water_areas` split the water layer by geometry dimension. `roads` uses road linework; `admin` strokes polygon boundaries. For `places` and `pois`, use source points or a representative point on each non-point feature for the marker and point label. Use fixed, internal field mappings for classes: the source `class` column for ordinary OSM layers and the text `admin_level` for admin outlines. The adjacent `classes` comment in each layer lists every accepted key. Query parameters carry values, and provider identifiers come from the trusted catalog.
 
-**Request precedence.** Page values in the chosen YAML are the defaults. The renderer may call `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the preset setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. Class rules, fonts, source credits, layer lists and paths cannot be supplied by a map request.
+**Request precedence.** Page values in the chosen YAML are the defaults. The renderer calls `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the preset setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. Class rules, fonts, source credits, layer lists and paths cannot be supplied by a map request.
+
+## Reading exports
+
+The topographic preset requires the published DEM. With its shipped settings it also needs contours and hillshade derived from that DEM. Explicitly hiding hillshade removes that dependency. A bounded mask sample checks for terrain holes or missing edges within the map window. Read `X-Map-Warnings` for partial coverage. A level landscape can legitimately contain no contour in a particular window.
+
+SVG and PDF keep route paths, furniture and text vector where the output device supports them. Hillshade is inherently raster. QGIS may composite translucent layers or label effects as images. Route opacity below one composites the complete route overlay at output DPI so overlapping strokes blend once. SVG text uses local font family names and can shift in a viewer with different fonts. Rasterize the export or use PNG for a fixed appearance. The written credits stay on the page in every format.
+
+For a reproducible synthetic preview, run the map integration test with a writable export directory. The opt-in preview contains only the test's invented town, terrain and track. The test generates all four default PNGs, a topographic SVG, a street PDF and edited-style comparisons. From the checkout:
+
+```bash
+mkdir -p outputs/prompt08
+docker compose run --rm -v "$PWD/outputs/prompt08:/samples" -e MAP_TEST_PREVIEWS=/samples \
+  gis python -m pytest -q tests/integration/test_maps.py::test_maps
+```

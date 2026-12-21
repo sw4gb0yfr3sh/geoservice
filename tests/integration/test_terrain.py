@@ -41,7 +41,7 @@ def small_mask(conn):
     """, (REGION,)).fetchone()
 
 
-def synthetic(directory, patch, defect=None):
+def synthetic(directory, patch, defect=None, *, surface=None):
     directory.mkdir()
     tiles = []
     for index in range(2):
@@ -59,6 +59,8 @@ def synthetic(directory, patch, defect=None):
             if index == 0:
                 data[40:55, 60:75] = -32768
                 data[70:80, 60:75] = 0
+            if surface is not None:
+                data = surface(index).astype("float32")
             if defect == "empty":
                 data[:] = -32768
             band.WriteArray(data)

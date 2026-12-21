@@ -162,3 +162,18 @@ Added one strict version 1 style model and four complete, commented operator pre
 | Inspected the installed Qt font database and PyQGIS bindings in the GIS container | QGIS 3.40.6-Bratislava, all three allowlisted DejaVu families, PAL repeat-distance units, scale thresholds and priority present. See the [version-specific API mappings](map-styles.md#renderer-contract-for-prompt-08). |
 
 Prompt 08 owns actual map rendering, label placement, credit fit, distinct appearance and PNG/PDF/SVG visual inspection. Hosted CI was not run.
+
+## Prompt 08 · 2026-12-21
+
+`POST /maps/gpx` renders timed or untimed GPX track geometry using the four version 1 presets. Each request runs one offscreen PyQGIS worker with a private temporary directory and a deadline. An indexed window in a read-only PostGIS snapshot supplies vector features and actual contour heights. The catalog identifies the local terrain files and source revisions. The worker fits the projected route to the map frame and reserves space for the title, key, scale, grid north and mandatory credits. The street preset starts with POIs hidden to keep road names legible in dense urban areas. Operators can enable them in YAML. [API and request examples](api.md#post-mapsgpx) · [Style mapping and preview command](map-styles.md#reading-exports)
+
+| Verification | Observed result |
+| --- | --- |
+| Full suite, `python -m pytest -q` on an initialized disposable Compose stack with an internal-only network | **138 passed, zero skipped**, 66.05 s. Real PostGIS, GDAL and QGIS rendered the four default PNGs, a topographic SVG and a street PDF from synthetic local geography. |
+| Native symbol tests, pixel comparisons and inspection of all four maps | Confirmed projected scale and equal resolution on both axes, endpoint placement, the gap between segments, road classes, translated labels, halos, contour tiers, grayscale output, hillshade and source credits. Route color and width edits, hiding hillshade, and changing contour visibility and interval changed the next export. Rasterizing the SVG and PDF preserved map furniture and attribution. |
+| Empty, singleton, repeated-point, coastal and outside tracks, absent data, invalid fields, busy worker, upload size, subprocess failure and timeout | Verified structured errors and successful recovery. A PostGIS lock forced a real worker over its deadline. A subsequent job completed after releasing the lock. |
+| Rebuilt local service, README curl PNG, API guide curl PDF and Python SVG request against published Lisbon OSM | All returned HTTP 200. The street PNG was 1800 × 1100 px. The street PDF was 1,987,809 bytes. The SVG parsed successfully. The responses identified OSM revision 1 and coverage CAOP2025-50m-v1. The worker left no request directory after completion. `bash tests/smoke.sh` passed. |
+
+Reproduce the full suite with `docker compose exec -T gis python -m pytest -q` after startup. For map checks alone, run `docker compose exec -T gis python -m pytest -q tests/integration/test_maps.py tests/unit/test_map_worker.py`. The style guide shows how to retain synthetic previews under ignored `outputs/`.
+
+The working service has mainland OSM. Nationwide DEM, hillshade and contour rendering remain unverified there. The terrain acceptance above used a synthetic two-tile DEM processed and published through the real import pipeline. SVG font metrics can vary by viewer, and hillshade and composited effects may be rasterized in vector exports. Hosted CI was not run.

@@ -21,15 +21,15 @@ layout:  # Print furniture in the page interior. Visible corner items must occup
     visible: true  # true reserves a header when a title is supplied; false suppresses that request title.
     align: left  # Horizontal alignment within the header: left, center or right.
     size_pt: 16  # Title lettering, 6–24 pt; larger text consumes more header space.
-  legend:  # Layout item for route and visible map symbols; tuck it inside the map frame.
+  legend:  # Layout item for route and visible map symbols; reserve space beside its map corner.
     visible: true  # Boolean: true draws route and visible map symbols; false frees this corner.
-    corner: bottom_right  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
-  north_arrow:  # Layout item for projected grid north; tuck it inside the map frame.
+    corner: bottom_right  # Anchor beside map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+  north_arrow:  # Layout item for projected grid north; reserve space beside its map corner.
     visible: true  # Boolean: true draws projected grid north; false frees this corner.
-    corner: top_right  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
-  scale_bar:  # Layout item for linked metric map scale; tuck it inside the map frame.
+    corner: top_right  # Anchor beside map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+  scale_bar:  # Layout item for linked metric map scale; reserve space beside its map corner.
     visible: true  # Boolean: true draws linked metric map scale; false frees this corner.
-    corner: bottom_left  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+    corner: bottom_left  # Anchor beside map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
   attribution:  # Mandatory full-width source-credit footer. Source names, license text and URLs come from the catalog.
     align: left  # Credit alignment in footer: left or right. Wrapping must preserve every credit.
     size_pt: 8.5  # Credit font, 8–14 pt. Footer grows to fit; never hide, truncate or shrink credits.
@@ -177,7 +177,7 @@ layers:  # Bottom-to-top drawing sequence. Move whole entries; include all ten I
         width_mm: 0.28  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
         diameter_mm: 2.4  # Circle diameter in print mm, 0.5–12; larger values emphasize point features.
   - id: pois  # Layer selector. Named feature markers at points or representative positions.
-    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    visible: false  # Set true for named POI markers and labels; dense urban streets are clearer with this layer hidden.
     opacity: 0.95  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
     labels: true  # Set true to label named features when visible and inside label_theme scale threshold.
     priority: 6  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.

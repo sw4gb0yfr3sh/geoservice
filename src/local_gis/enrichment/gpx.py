@@ -115,7 +115,7 @@ class Track:
                      gpx_elevation_m=ele), None
 
 
-def read_sample(element, ns, segment):
+def read_sample(element, ns, segment, geometry_only=False):
     def child(name):
         nodes = element.findall(ns + name)
         if not nodes:
@@ -125,6 +125,10 @@ def read_sample(element, ns, segment):
         return nodes[0].text.strip()
 
     lat, lon = float(element.attrib["lat"]), float(element.attrib["lon"])
+    if geometry_only:
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError
+        return (lon, lat)
     ele, time = child("ele"), child("time")
     height = float(ele) if ele is not None else None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180 and (height is None or math.isfinite(height))):
@@ -132,7 +136,7 @@ def read_sample(element, ns, segment):
     return Sample(lat, lon, height, corrected_time(time, None, 0) if time else None, segment)
 
 
-def parse_track(stream, settings, deadline):
+def parse_track(stream, settings, deadline, *, geometry_only=False):
     check_deadline(deadline)
     stack, segments, points = [], [], []
     count = elements = segment = skipped = 0
@@ -155,10 +159,13 @@ def parse_track(stream, settings, deadline):
                 count += 1
                 if count > settings.gpx_max_points:
                     raise LookupFailure(413, "point_limit", "Split the GPX into smaller tracks.")
-                points.append(read_sample(elem, ns, segment + 1))
+                points.append(read_sample(elem, ns, segment + 1, geometry_only))
             elif stack == ["gpx", "trk", "trkseg"]:
                 segment += 1
-                if not points or any(p.time is None for p in points):
+                if geometry_only:
+                    if points:
+                        segments.append(points)
+                elif not points or any(p.time is None for p in points):
                     skipped += 1
                 elif any(b.time <= a.time for a, b in zip(points, points[1:])):
                     raise LookupFailure(422, "nonmonotonic_segment", "Remove duplicate or decreasing GPX times.")
@@ -170,7 +177,11 @@ def parse_track(stream, settings, deadline):
                 elem.clear()
             stack.pop()
     except (ValueError, KeyError, ParseError, DefusedXmlException, LookupError) as exc:
-        raise LookupFailure(422, "invalid_gpx", "Supply GPX track points with valid coordinates and offset-aware times.") from exc
+        raise LookupFailure(422, "invalid_gpx", "Check GPX XML, coordinates and any required point times.") from exc
+    if geometry_only:
+        if not segments:
+            raise LookupFailure(422, "empty_track", "Supply a GPX track segment with at least one point.")
+        return segments
     if not segments:
         raise LookupFailure(422, "no_timed_segments", "Supply at least one fully timed GPX track segment.")
     return Track(segments, skipped)
