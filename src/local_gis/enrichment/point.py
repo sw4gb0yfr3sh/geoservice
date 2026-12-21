@@ -1,5 +1,8 @@
 """Offline lookups against immutable layers from one catalog snapshot."""
 
+from contextlib import contextmanager
+from functools import partial
+
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
@@ -87,33 +90,44 @@ def suggestions(q, hierarchy, nearby, elevation):
                        keyword_candidates=list(dict.fromkeys(c.name for c in nearby)))
 
 
-def enrich_coordinate(settings: Settings, q: PointQuery) -> PointResult:
-    if q.region != REGION:
-        raise LookupFailure(422, "unsupported_region", f"Use the supported region {REGION}.")
+@contextmanager
+def coordinate_reader(settings: Settings):
+    """One read-only catalog snapshot for all points in a request."""
     try:
         with connect(settings) as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             check_schema(conn)
             region = inventory(conn, settings.data_root).regions[0]
-            inside = covers(conn, lat=q.lat, lon=q.lon, region=q.region)
-            hierarchy, nearby, warnings = Hierarchy(), [], []
-            revision = elevation = None
-            if inside:
-                datasets = {d.component: d for d in region.datasets}
-                if not datasets["osm"].ready:
-                    raise LookupFailure(503, "osm_unavailable", "Import the mainland OSM component and retry.")
-                revision = datasets["osm"].active.revision_id
-                hierarchy, nearby, warnings = lookup_layers(conn, revision, q, region.country_code)
-                elevation = sample_elevation(settings.data_root, datasets["dem"], lat=q.lat, lon=q.lon)
-                if elevation.status != "ok":
-                    warnings.append("dem_" + elevation.status)
-            else:
-                warnings.append("outside_coverage")
+            yield partial(lookup_coordinate, conn, settings, region)
     except (SchemaError, ValidationError, psycopg.ProgrammingError) as exc:
         raise LookupFailure(503, "schema_unavailable", "Check migrations and the published OSM layers.") from exc
     except psycopg.Error as exc:
         raise LookupFailure(503, "database_unavailable", "Check database connectivity and retry.") from exc
+
+
+def lookup_coordinate(conn, settings, region, q: PointQuery) -> PointResult:
+    inside = covers(conn, lat=q.lat, lon=q.lon, region=q.region)
+    hierarchy, nearby, warnings = Hierarchy(), [], []
+    revision = elevation = None
+    if inside:
+        datasets = {d.component: d for d in region.datasets}
+        if not datasets["osm"].ready:
+            raise LookupFailure(503, "osm_unavailable", "Import the mainland OSM component and retry.")
+        revision = datasets["osm"].active.revision_id
+        hierarchy, nearby, warnings = lookup_layers(conn, revision, q, region.country_code)
+        elevation = sample_elevation(settings.data_root, datasets["dem"], lat=q.lat, lon=q.lon)
+        if elevation.status != "ok":
+            warnings.append("dem_" + elevation.status)
+    else:
+        warnings.append("outside_coverage")
     return PointResult(region=q.region, coverage="inside" if inside else "outside",
                        coverage_version=region.coverage.version, osm_revision=revision, hierarchy=hierarchy,
                        nearby=nearby, elevation=elevation, metadata=suggestions(q, hierarchy, nearby, elevation),
                        warnings=warnings)
+
+
+def enrich_coordinate(settings: Settings, q: PointQuery) -> PointResult:
+    if q.region != REGION:
+        raise LookupFailure(422, "unsupported_region", f"Use the supported region {REGION}.")
+    with coordinate_reader(settings) as lookup:
+        return lookup(q)

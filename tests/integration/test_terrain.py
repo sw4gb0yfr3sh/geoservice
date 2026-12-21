@@ -124,6 +124,15 @@ def test_manual_all_and_refresh(isolated, monkeypatch):
         result = client.get("/reverse-geocode", params=point(col, row))
         assert result.status_code == 200
         body = result.json()
+        coords = point(col, row)
+        stamp = "2025-01-02T10:00:00Z"
+        gpx = (f'<gpx><trk><trkseg><trkpt lat="{coords["lat"]}" lon="{coords["lon"]}">'
+               f'<ele>123</ele><time>{stamp}</time></trkpt></trkseg></trk></gpx>')
+        batch = client.post("/geocode/track", files={"gpx": ("route.gpx", gpx)},
+                            data={"options": json.dumps({"timestamps": [{"id": "a", "captured_at": stamp}]})})
+        assert batch.status_code == 200
+        item, = batch.json()["items"]
+        assert item["enrichment"] == body and item["match"]["gpx_elevation_m"] == 123
         elevation = body["elevation"]
         assert elevation["status"] == state and elevation["revision"] is not None
         assert body["metadata"]["gps"]["altitude_m"] == elevation["elevation_m"]

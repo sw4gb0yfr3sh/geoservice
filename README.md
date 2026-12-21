@@ -12,6 +12,18 @@ curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14&lang=en&rad
 
 The response includes the covering municipality or parish when mapped, nearby named features with distances, and optional Copernicus surface elevation. Independent metadata clients can use the GPS and location suggestions and review candidate keywords. An empty OSM catalog returns HTTP 503 for a mainland point. Missing DEM data leaves the place lookup available. [Response example, field mapping and coverage rules](docs/api.md#get-reverse-geocode)
 
+## Match capture times to a GPX track
+
+Submit the GPX and an ordered list of capture IDs and times. The response retains the matched position, time bracket, GPX height and local place metadata for each capture. An EXIF client can review the suggestions and decide which fields to write.
+
+```bash
+curl -fsS http://127.0.0.1:8000/geocode/track \
+  -F 'gpx=@tests/fixtures/timestamp-track.xml;type=application/gpx+xml' \
+  -F 'options={"timestamps":[{"id":"frame-1","captured_at":"2025-01-02T10:00:02.500Z"}]}'
+```
+
+For this synthetic fixture the position falls one quarter of the way between samples ten seconds apart. With an empty OSM catalog the response still includes that position and marks the item `data_unavailable`. [Python client example, timezone rules and resource limits](docs/api.md#post-geocodetrack)
+
 ## Start in WSL2
 
 Use Ubuntu on WSL2 with Git, OpenSSL, Python 3 and a current Docker Compose plugin. Enable [Docker Desktop WSL integration](https://docs.docker.com/desktop/features/wsl/) for Ubuntu, or use Docker Engine inside Ubuntu. Run these commands in the Linux checkout under `~/projects/geoservice`. For another checkout use `git clone <repository-url> ~/projects/geoservice` first. The pinned images target Linux x86-64.

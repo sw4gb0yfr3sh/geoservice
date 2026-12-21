@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 from starlette.exceptions import HTTPException
 
+from local_gis.api.track import register_track
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.models import Component, ComponentStatus, Inventory
@@ -161,9 +162,12 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/reverse-geocode", responses=point_responses)
     def reverse_geocode(query: Annotated[PointQuery, Query()]) -> PointResult:
         """Look up a WGS84 point within the mainland mask using local published data."""
-        try:
-            return enrich_coordinate(settings, query)
-        except LookupFailure as exc:
-            return JSONResponse(Error(code=exc.code, message=str(exc)).model_dump(), status_code=exc.status)
+        return enrich_coordinate(settings, query)
+
+    @app.exception_handler(LookupFailure)
+    async def lookup_failure(request: Request, exc: LookupFailure):
+        return JSONResponse(Error(code=exc.code, message=str(exc)).model_dump(), status_code=exc.status)
+
+    register_track(app, settings, Error)
 
     return app

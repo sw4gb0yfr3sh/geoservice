@@ -10,3 +10,4 @@
 !config/osm-flex.lua
 !config/glo30.json
 !tests/fixtures/*.osm.xml
+!tests/fixtures/timestamp-track.xml

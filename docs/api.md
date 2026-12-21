@@ -134,3 +134,102 @@ For example, before the first OSM import an inside point returns HTTP 503 with t
 ```
 
 Requests are read-only and use local PostGIS and the local raster. The service disables HTTP access logging and omits input values from validation errors. The query URL still contains the supplied coordinates, so clients should treat it as private.
+
+## POST /geocode/track
+
+Send exactly two multipart parts. The `gpx` file contains GPX XML. The `options` text field contains one JSON object. The service uses the file content and ignores its name. From the repository root, this example uses the small synthetic track supplied with the tests.
+
+```bash
+curl -fsS http://127.0.0.1:8000/geocode/track \
+  -F 'gpx=@tests/fixtures/timestamp-track.xml;type=application/gpx+xml' \
+  -F 'options={"timestamps":[{"id":"frame-1","captured_at":"2025-01-02T10:00:02.500Z"},{"id":"frame-2","captured_at":"2025-01-02T09:00:00Z"}],"lang":"en"}'
+```
+
+An independent client can supply the capture times it already knows. This example uses Python and HTTPX, which is included in the GIS image.
+
+```python
+import json
+import httpx
+
+options = {
+    "timestamps": [{"id": "frame-1", "captured_at": "2025-01-02T10:00:02.500"}],
+    "camera_timezone": "Europe/Lisbon",
+    "clock_offset_seconds": 0,
+    "max_gap_seconds": 30,
+    "lang": "en",
+    "radius_m": 500
+}
+with open("tests/fixtures/timestamp-track.xml", "rb") as track:
+    response = httpx.post(
+        "http://127.0.0.1:8000/geocode/track",
+        files={"gpx": ("route.gpx", track, "application/gpx+xml")},
+        data={"options": json.dumps(options)}, timeout=75,
+    )
+response.raise_for_status()
+for item in response.json()["items"]:
+    if item["status"] == "matched":
+        suggested = item["enrichment"]["metadata"]
+        print(item["id"], suggested["gps"], suggested["location"]["city_municipality"])
+    else:
+        print(item["id"], item["status"], item["reason"])
+```
+
+### Time and position rules
+
+| Option | Meaning |
+| --- | --- |
+| `timestamps` | Required nonempty array. Each object needs a string `id` of 1–128 characters. Repeated IDs are allowed. The output preserves every input position. A missing, non-string or invalid `captured_at` produces an individual `invalid_timestamp`. An invalid ID or unsupported field gives HTTP 422 for the request. |
+| `camera_timezone` | Optional installed IANA zone such as `Europe/Lisbon`. Required to interpret a naive capture time. Ambiguous and nonexistent local times have individual reasons `ambiguous_local_time` and `nonexistent_local_time`. Supply an explicit offset to resolve them. Aware times always use their own offset. |
+| `clock_offset_seconds` | Finite number from −86400 to +86400, default 0. **Corrected instant = interpreted camera instant + clock_offset_seconds.** A camera running five seconds fast needs −5. The addition takes place in UTC. |
+| `max_gap_seconds` | Positive number up to 3600, default 30. The time between adjacent GPX samples may equal this limit. Exact matches are available regardless of neighboring gaps. |
+| `lang`, `radius_m` | Same bounds and defaults as the single-point endpoint. All geographic lookups in the batch share one mainland dataset snapshot. |
+
+Use an ISO date and time with seconds (`YYYY-MM-DDTHH:MM:SS`), optional fractional seconds up to six digits, and `Z` or a numeric `±HH:MM` offset for aware instants. GPX times must carry an offset. A space or lowercase `t` can also separate date and time. Invalid calendar values and instants outside the supported datetime range produce `invalid_iso_timestamp` for a capture. A naive capture without a zone produces `timezone_required`.
+
+The parser reads direct `gpx/trk/trkseg/trkpt` children in GPX 1.0, 1.1 or unqualified XML. It ignores waypoints, routes and extensions. Invalid coordinates, invalid elevation and malformed point times reject the upload. A missing point time makes its **entire segment** unusable. `skipped_segments` counts these and empty segments. At least one fully timed segment is required. Times in each accepted segment must strictly increase after UTC normalization. Separate segments can arrive out of chronological order, but their time ranges must be disjoint, including their endpoints.
+
+Interpolation uses elapsed UTC time as a fraction of the interval between adjacent samples. Latitude and shortest-direction longitude interpolate linearly in WGS84. This approximates motion on short tracks. GPX height interpolates linearly only if both endpoints have a height. `match.gpx_elevation_m` is the track author's observation in metres, with unknown vertical datum and accuracy. `enrichment.elevation` is the independent local DSM sample with source, method, datum and revision. Metadata suggestions retain the reverse lookup's altitude policy. A client can choose its own altitude source and preserve its provenance.
+
+### Batch results
+
+HTTP 200 returns `crs`, `camera_timezone`, `clock_offset_seconds`, `max_gap_seconds`, `skipped_segments` and ordered `items`. For the first curl item the match object is equivalent to the following (coordinates rounded here).
+
+```json
+{"start_utc":"2025-01-02T10:00:00Z","end_utc":"2025-01-02T10:00:10Z","gap_seconds":10.0,
+ "kind":"interpolated","segment":1,"fraction":0.25,"lat":38.7205,"lon":-9.1395,"gpx_elevation_m":22.5}
+```
+
+| Item status | Returned information |
+| --- | --- |
+| `matched` | Corrected UTC instant, exact or interpolated GPX match, and the complete single-point enrichment response including source revisions, metadata and warnings. Segment numbers start at 1 in file order across tracks. Exact samples have equal bracket times and zero gap and fraction. |
+| `no_match` | Corrected instant and reason `outside_time_range`, `segment_break` or `gap_exceeded`. The latter two include the rejected bracket's start, end and gap. |
+| `invalid_timestamp` | ID and reason. Corrected instant, match and enrichment are null. Other captures continue. |
+| `out_of_coverage` | Corrected instant and GPX match are retained. The nested point result reports outside coverage and contains GPS suggestions. |
+| `data_unavailable` | A mainland GPX match was found with no usable published OSM. The match is retained, enrichment is null and reason is `osm_unavailable`. Import OSM and retry. A missing DEM instead leaves the OSM result available with a terrain warning. |
+
+The second curl item is returned as follows.
+
+```json
+{"id":"frame-2","status":"no_match","reason":"outside_time_range","corrected_utc":"2025-01-02T09:00:00Z","match":null,"rejected_bracket":null,"enrichment":null}
+```
+
+### Upload limits and errors
+
+Set these variables in the Compose environment file and recreate the GIS service to apply changes.
+
+| Variable | Default | Allowed range |
+| --- | ---: | ---: |
+| `GPX_MAX_BYTES` | 10485760 | 1–67108864 |
+| `GPX_MAX_ELEMENTS` | 500000 | 1–2000000 |
+| `GPX_MAX_POINTS` | 100000 | 1–500000 |
+| `TRACK_MAX_TIMESTAMPS` | 1000 | 1–5000 |
+| `TRACK_TIMEOUT_SECONDS` | 60 | 1–300 |
+
+The server counts streamed body bytes, including chunked uploads. The total body cap is the file limit plus 1 MiB for options and 16 KiB for multipart overhead. XML depth is capped at 64. DTDs and entity declarations are rejected. Uploads stay in bounded memory and are released after processing. Track content, filenames, capture IDs and timestamps are excluded from application access logs and errors.
+
+| HTTP | Codes and action |
+| --- | --- |
+| 413 | `upload_limit`, `xml_limit`, `point_limit` or `timestamp_limit`. Reduce the indicated input or adjust its configured limit. |
+| 415 | `multipart_required`. Send a multipart file and JSON options field. |
+| 422 | `invalid_multipart` for incorrect framing, unexpected parts or an options part over 1 MiB. `invalid_options` for invalid JSON, fields, option bounds or unknown zone. `invalid_gpx`, `no_timed_segments`, `nonmonotonic_segment` and `overlapping_segments` describe file-level errors. Correct the indicated input and retry. |
+| 503 | `track_timeout` when the processing/upload budget expires. Split the work and retry. Database or schema failure during geographic enrichment uses the single-point service error codes. Batches without position matches do not require a database lookup. |

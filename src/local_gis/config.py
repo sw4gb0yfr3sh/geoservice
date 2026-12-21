@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     api_host: str = Field(default="127.0.0.1", min_length=1)
     api_port: int = Field(default=8000, ge=1, le=65535)
 
+    gpx_max_bytes: int = Field(default=10485760, ge=1, le=67108864)
+    gpx_max_elements: int = Field(default=500000, ge=1, le=2000000)
+    gpx_max_points: int = Field(default=100000, ge=1, le=500000)
+    track_max_timestamps: int = Field(default=1000, ge=1, le=5000)
+    track_timeout_seconds: int = Field(default=60, ge=1, le=300)
+
     @field_validator("data_root")
     @classmethod
     def absolute_root(cls, value: Path) -> Path:

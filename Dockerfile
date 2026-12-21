@@ -26,6 +26,11 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       osmium-tool=1.18.0-1 osm2pgsql=2.1.1+ds-1 python3-numpy=1:2.2.4+ds-1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Local multipart decoding and bounded GPX parsing.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3-python-multipart=0.0.20-1.1~deb13u1 python3-defusedxml=0.7.1-3 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
 RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime
