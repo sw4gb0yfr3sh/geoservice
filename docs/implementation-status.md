@@ -147,3 +147,18 @@ Implemented `POST /geocode/track` with bounded multipart input, local GPX parsin
 | `bash tests/smoke.sh` and live request with a synthetic marker in the uploaded filename and malformed capture time | Smoke checks passed. The item returned `invalid_timestamp`. The marker was absent from the response and GIS container logs. |
 
 Repeat the full suite with `docker compose exec -T gis python -m pytest -q` after the service becomes healthy. For targeted verification run `docker compose exec -T gis python -m pytest -q tests/unit/test_gpx.py tests/integration/test_track.py tests/integration/test_terrain.py::test_manual_all_and_refresh`. The working database has OSM available and terrain absent. Nationwide DEM validation and hosted CI remain unverified.
+
+## Prompt 07 · 2026-12-21
+
+Added one strict version 1 style model and four complete, commented operator presets. The shipped YAML supplies every default. The loader accepts a preset ID, rereads its local file on each call and checks typed, geometry-specific symbols and known OSM classes. Ordered layers include contours and the optional precomputed hillshade. Mandatory credits have independent opaque colors, a minimum 8 pt size and a 4.5:1 contrast floor. The page override helper revalidates the combined dimensions, DPI, margin and pixel budget. The [style guide](map-styles.md) gives editing examples and maps each field to the next renderer's behavior.
+
+| Exercise | Result |
+| --- | --- |
+| `docker compose config -q`, `docker compose build gis`, `docker compose up -d --no-build --wait --wait-timeout 90 gis` | Compose validated, packaged all four YAMLs and started the healthy service with the read-only styles directory mount. |
+| `docker compose exec -T gis python -m local_gis.cli styles validate` | All four mounted presets passed. Working catalog has no ready contours, and CLI explicitly identified schema-only validation. |
+| `docker run --rm --network none geoservice-gis python -m local_gis.cli styles validate --base-interval-m 20` | All four packaged presets passed without DB credentials or networking. |
+| `docker compose run --rm gis python -m pytest -q` | **133 passed, zero skipped**, 28.00 s. Tested fresh reads after edits, output overrides, annotated defaults, invalid layouts and fields, unsupported class symbols, duplicate IDs and keys, file confinement and YAML limits. An initial duplicate-ID test serialized a shared dictionary as a YAML alias and triggered the alias check first. Independently copying that fixture exercised the intended ID check. |
+| Real fixture terrain publication in `tests/integration/test_terrain.py` | Topographic validated against the published 20 m base and failed after explicit 40 m regeneration. Minimalist passed with dormant contours. |
+| Inspected the installed Qt font database and PyQGIS bindings in the GIS container | QGIS 3.40.6-Bratislava, all three allowlisted DejaVu families, PAL repeat-distance units, scale thresholds and priority present. See the [version-specific API mappings](map-styles.md#renderer-contract-for-prompt-08). |
+
+Prompt 08 owns actual map rendering, label placement, credit fit, distinct appearance and PNG/PDF/SVG visual inspection. Hosted CI was not run.

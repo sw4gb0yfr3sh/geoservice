@@ -12,6 +12,8 @@ from local_gis.datasets.catalog import inventory
 from local_gis.datasets.models import REGION, Region
 from local_gis.datasets.region import load_region, validate_region
 from local_gis.datasets.storage import sync_manifest
+from local_gis.maps.schema import PRESETS
+from local_gis.maps.styles import StyleError, load_style
 from local_gis.db import SchemaError, check_schema, connect
 
 
@@ -73,8 +75,33 @@ def main(argv: list[str] | None = None) -> int:
     region = groups.add_parser("regions").add_subparsers(dest="action", required=True)
     region.add_parser("validate", help="check the packaged mainland mask using PostGIS")
     region.add_parser("load", help="ensure the packaged region is registered")
+    styles = groups.add_parser("styles").add_subparsers(dest="action", required=True)
+    validate = styles.add_parser("validate", help="check one preset or all four against published contours")
+    validate.add_argument("preset", choices=PRESETS, nargs="?")
+    validate.add_argument("--base-interval-m", type=int, help="offline check against this proposed base")
     args = parser.parse_args(argv)
     try:
+        if args.group == "styles":
+            base = args.base_interval_m
+            if base is None:
+                settings = Settings()
+                with connect(settings) as conn:
+                    conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    check_schema(conn)
+                    region = inventory(conn, settings.data_root).regions[0]
+                    contours = next(d for d in region.datasets if d.component == "contours")
+                    if contours.ready:
+                        base = contours.active.layers[0].base_interval_m
+                        if base is None:
+                            raise StyleError("Published contour metadata lacks a base interval; check datasets status.")
+                print(f"Published contour base: {base} m." if base else
+                      "No ready contours. Checking schema only; terrain availability is unverified.")
+            else:
+                print(f"Checking proposed base {base} m; catalog availability is unverified.")
+            for preset in ([args.preset] if args.preset else PRESETS):
+                load_style(preset, base_interval_m=base)
+                print(f"Valid {preset}.yaml")
+            return 0
         settings = Settings()
         if args.action == "import":
             component = args.component
@@ -124,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{type(exc).__name__}. Check database, migrations, region files and DATA_ROOT permissions.",
               file=sys.stderr)
         return 1
-    except RuntimeError as exc:
+    except (StyleError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0

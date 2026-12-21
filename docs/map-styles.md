@@ -1,0 +1,70 @@
+# Map styles · schema version 1
+
+The four files in `styles/` are both the editable presets and the complete worked examples. Each value carries its unit or allowed choices on the same line. The value in the shipped file is that preset's default. All fields are required. An empty `classes: {}` is valid. Hidden items retain validated settings for when you turn them on.
+
+| Preset | Cartographic intent | Shipped settings that distinguish it |
+| --- | --- | --- |
+| [minimalist](../styles/minimalist.yaml) | A route on quiet ivory ground | Brick-red 1.3 mm line, low-detail context, endpoint markers and legend hidden |
+| [topographic](../styles/topographic.yaml) | Read the shape of the terrain along a route | Serif labels, shaded relief, woodland, path classes, 20 m contours with labeled 100 m index lines |
+| [street](../styles/street.yaml) | Identify streets and nearby places | Building footprints, stronger road hierarchy, street and POI labels, blue route |
+| [monochrome](../styles/monochrome.yaml) | Print on a grayscale device | Neutral fills, line weights, dark dashed core on white casing, circle and square endpoints |
+
+## Validate and reload
+
+From the checkout, build once to install the code for this stage. Compose mounts the host's `styles/` directory read-only inside the GIS container. Edit the host files. Each call to the loader reads the file again, including after an editor replaces it by rename. An invalid edit produces an error on the next load. Set `STYLE_SOURCE_DIR` in the Compose environment file and recreate the GIS service to bind a different host directory. The trusted process setting `STYLES_DIR` points to the directory inside the container.
+
+```bash
+docker compose up -d --build --wait gis
+docker compose exec -T gis python -m local_gis.cli styles validate
+docker compose exec -T gis python -m local_gis.cli styles validate street
+docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
+```
+
+With a database connection the first two validation commands read the current catalog. If contours are ready, each enabled contour layer must be compatible with the published base. If the component is absent or stale, the command explicitly reports a schema-only check. Supplying `--base-interval-m` (integer 1–1000 m) checks a proposed base offline. A successful validation checks configuration. At render time a visible terrain layer also requires its ready revision and matching DEM. Enable hillshade only when its matching raster is available. The [terrain import guide](../README.md#import-mainland-elevation-and-contours) covers generating these products.
+
+A failing command exits nonzero. Correct the reported key, field or interval and run it again. The only selectable IDs are the four filenames above without extensions. Use a single UTF-8 YAML document up to 64 KiB, literal string keys, decimal numbers, lowercase booleans and quoted six-digit colors. Unknown keys, duplicate mapping keys or layer IDs, symlink files, explicit YAML tags, anchors, aliases and merges are rejected. The loader bounds nesting and parsing events. There are no style fields for expressions, provider URIs, fonts on disk or external assets.
+
+## Changes to try
+
+Edit the indicated fields **in place**. The first example is a complete replacement for the `route` mapping in `street.yaml`. It changes the route to a violet 1.6 mm stroke with a light casing. Both endpoint colors remain independently editable.
+
+```yaml
+route:
+  stroke: "#523878"
+  width_mm: 1.6
+  opacity: 1
+  pattern: solid
+  casing: {visible: true, color: "#FFFFFF", edge_mm: 0.4}
+  start: {visible: true, diameter_mm: 3.2, color: "#276557"}
+  end: {visible: true, diameter_mm: 2.8, color: "#742C24"}
+```
+
+- **Simplify urban detail.** In the `layers` entry with `id: buildings`, set `visible: false`. In `id: roads`, replace `classes.primary` with `{stroke: "#B56D30", width_mm: 0.9}`. Remove that class entry to restore the roads layer's base symbol. To change stacking, move the entire water-lines entry above roads by placing it later in the sequence.
+- **Print fewer contours.** With a generated 20 m base, set topographic `interval_m: 40` and `major_interval_m: 200`. Set `minor.visible: false` for index lines only. Set it back to true for 40 m intermediate lines. Set `major.labels: true`, `major.repeat_mm: 55` and `major.max_scale_denominator: 50000` to request index labels roughly every 55 print mm through 1:50000. The same three controls on `minor` act independently. A 30 m display interval cannot select regularly spaced levels from a 20 m base.
+- **Change the page.** Set `width_px: 2100`, `height_px: 1500`, `dpi: 200` and `margin_mm: 8` inside `page`. This yields a 266.7 × 190.5 mm page. Set `padding_m: 400` for additional ground context and `layout.title.align: left` for a left-aligned header. To swap the scale bar and legend, exchange their corner values together before validating.
+
+## Renderer contract for Prompt 08
+
+The renderer should load once per request with `load_style(preset_id, directory)` and pass the active contour base to `style.check_contours(base_interval_m)` when available. Resolve data layers from the same ready catalog snapshot used for credits. Use the resulting typed object for the render job. Prompt 07 supplies configuration validation; visual and export acceptance require the headless renderer in Prompt 08.
+
+| YAML fields | Mapping to PyQGIS behavior |
+| --- | --- |
+| `version`, `id` | Select the version 1 parser and confirm the file's identity. Preserve the applied ID for response metadata. |
+| `page.width_px`, `height_px`, `dpi`, `margin_mm`, `background` | Set a QGIS print layout page in millimetres using `25.4 × pixels / dpi`, set export DPI, inset content and use the explicit opaque ground for the page and map. Same physical page for PDF/SVG. Sides 256–8192 px, 72–600 DPI, at most 16 million pixels, at least 90 × 90 mm after 2–30 mm margins. |
+| `page.min_extent_m`, `padding_m` | Transform the route to EPSG:3763, center the bounds, grow each axis to the specified minimum, add padding per edge, then expand the shorter axis to fit the actual map frame aspect. Account for header and footer and keep route symbols inside the frame. |
+| `layout.font`, `ink`, `panel`, `furniture_size_pt` | Use the selected local Qt font for all text. Resolve by installed family, fall back to DejaVu Sans, and report a font error if neither is installed. Ink supplies furniture text and marks, panel supplies corner backgrounds and alternating bar fill. Use point sizes for captions. All three permitted DejaVu families are present in the service image. |
+| `layout.title.visible/align/size_pt` | Use a plain-text layout label above the map when requested and enabled. Measure the header and apply horizontal alignment. |
+| `layout.legend`, `north_arrow`, `scale_bar` with `visible/corner` | Anchor visible furniture inside the chosen map corners. Build a compact key from active symbols including route, use a local layout shape and N caption for grid north, and link a metric scale bar to the projected map item. Choose readable m/km divisions for the extent. Visible furniture must have distinct corners. Measure boxes at render time and report insufficient space if necessary. [QGIS scale bar](https://api.qgis.org/api/3.40/classQgsLayoutItemScaleBar.html) |
+| `layout.attribution.align/size_pt/color/background` | Reserve a full-width opaque footer below the map. Wrap and measure complete credits as plain text at 8–14 pt, with a minimum sRGB luminance contrast ratio of 4.5:1. Include © OpenStreetMap contributors and the written `https://www.openstreetmap.org/copyright`, the catalog's required terrain/derivative notice for terrain used, and DGT coverage credit when used. Refuse an output that cannot fit mandatory credits. [Source and attribution guide](data-sources.md) |
+| `layers[].id/visible/opacity` | Sequence is bottom first. Apply fractional opacity to the whole logical layer including its labels; use the QGIS map layer list in reverse order when QGIS expects first-on-top. Require exactly one of each ID. Query visible geometry from the published revision by extent. Route and endpoint overlays always draw above basemap symbols and labels. |
+| Vector `symbol`, `classes`, `fill/stroke/width_mm/diameter_mm` | Create simple QGIS fill, line or circle marker symbols as applicable. A class entry fully replaces the layer's symbol for that class; unmatched features use the base symbol. Width and diameter are print millimetres. Vector pen/brush colors are explicit and opaque before layer opacity. |
+| Vector `labels/priority`, `label_theme.field/size_pt/color/halo_color/halo_mm/max_scale_denominator/allow_overlap` | Select one whitelisted source name, falling back to the original for missing translations. Supply that text as a field. Apply `QgsTextFormat`, buffer size/color (zero disables), PAL placement and priority 0–10. Render OSM labels only where the scale denominator is at most the configured threshold. Apply placement overlap policy to OSM and contour text. [QGIS text format](https://api.qgis.org/api/3.40/classQgsTextFormat.html), [placement policy](https://api.qgis.org/api/3.40/classQgsLabelPlacementSettings.html) |
+| Contour `interval_m/major_interval_m`, `minor/major.visible/stroke/width_mm` | Select generated levels divisible by the display step. Assign multiples of the larger index step to the major tier, including zero and negative multiples. Apply only that tier's visibility and pen. This samples stored lines without regenerating or interpolating terrain. |
+| Contour `minor/major.labels/repeat_mm/max_scale_denominator` | Format integer `elevation_m` followed by “ m”. Use PAL line placement and repeat distance in millimetres, separate scale cutoff per tier, shared font, label color, size, buffer and overlap policy. A hidden tier produces neither lines nor labels. Collision avoidance or short lines may reduce repetitions. [QGIS PAL repeat distance](https://api.qgis.org/api/3.40/classQgsPalLayerSettings.html) |
+| Hillshade `visible/opacity` | Draw the current local single-band raster as gray with nodata transparent. Its intensities come from the importer's Horn shading at 315° azimuth, 45° altitude, unit z factor. Changing light direction requires a new derived raster; opacity blends the existing pixels. [QGIS gray renderer](https://api.qgis.org/api/3.40/classQgsSingleBandGrayRenderer.html) |
+| `route.stroke/width_mm/pattern/opacity`, `casing.visible/color/edge_mm` | Separate segment paths, optional continuous understroke of core width plus two casing edges, then a solid or Qt dashed core. Apply opacity to the composed overlay. A one-point segment needs a core-colored dot even with endpoint markers hidden. |
+| `route.start/end.visible/diameter_mm/color` | Draw the start circle and then the end square at the document-order endpoints. Use the core ink for their outlines. Coincident endpoints share the position; the end symbol is uppermost. |
+
+**Layer sources.** `landcover` and `buildings` use the corresponding OSM polygons. `water_lines` and `water_areas` split the water layer by geometry dimension. `roads` uses road linework; `admin` strokes polygon boundaries. For `places` and `pois`, use source points or a representative point on each non-point feature for the marker and point label. Use fixed, internal field mappings for classes: the source `class` column for ordinary OSM layers and the text `admin_level` for admin outlines. The adjacent `classes` comment in each layer lists every accepted key. Query parameters carry values, and provider identifiers come from the trusted catalog.
+
+**Request precedence.** Page values in the chosen YAML are the defaults. The renderer may call `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the preset setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. Class rules, fonts, source credits, layer lists and paths cannot be supplied by a map request.

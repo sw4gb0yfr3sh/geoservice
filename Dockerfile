@@ -39,6 +39,7 @@ COPY --from=docs /assets /app/assets
 COPY src/ src/
 COPY migrations/ migrations/
 COPY config/ config/
+COPY styles/ styles/
 COPY tests/ tests/
 COPY pyproject.toml .
 USER gis

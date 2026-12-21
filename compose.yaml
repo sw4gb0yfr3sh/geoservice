@@ -31,12 +31,19 @@ services:
       GPX_MAX_POINTS: ${GPX_MAX_POINTS:-100000}
       TRACK_MAX_TIMESTAMPS: ${TRACK_MAX_TIMESTAMPS:-1000}
       TRACK_TIMEOUT_SECONDS: ${TRACK_TIMEOUT_SECONDS:-60}
+      STYLES_DIR: /app/styles
       DATA_ROOT: /data
       API_HOST: 0.0.0.0
       API_PORT: "8000"
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
+      - type: bind
+        source: ${STYLE_SOURCE_DIR:-./styles}
+        target: /app/styles
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${DATA_ROOT:-./data}
         target: /data

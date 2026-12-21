@@ -11,3 +11,4 @@
 !config/glo30.json
 !tests/fixtures/*.osm.xml
 !tests/fixtures/timestamp-track.xml
+!styles/*.yaml

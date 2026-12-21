@@ -24,6 +24,17 @@ curl -fsS http://127.0.0.1:8000/geocode/track \
 
 For this synthetic fixture the position falls one quarter of the way between samples ten seconds apart. With an empty OSM catalog the response still includes that position and marks the item `data_unavailable`. [Python client example, timezone rules and resource limits](docs/api.md#post-geocodetrack)
 
+## Edit and validate map styles
+
+Choose an editable YAML preset in [styles/](styles/). Minimalist emphasizes the route, topographic combines terrain and paths, street emphasizes roads and buildings, and monochrome uses grayscale with a dashed route. Each field includes its units, bounds or choices beside the shipped value. Compose mounts the directory so edits take effect on the next style load.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli styles validate
+docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
+```
+
+The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. Map rendering and visual acceptance are scheduled for Prompt 08.
+
 ## Start in WSL2
 
 Use Ubuntu on WSL2 with Git, OpenSSL, Python 3 and a current Docker Compose plugin. Enable [Docker Desktop WSL integration](https://docs.docker.com/desktop/features/wsl/) for Ubuntu, or use Docker Engine inside Ubuntu. Run these commands in the Linux checkout under `~/projects/geoservice`. For another checkout use `git clone <repository-url> ~/projects/geoservice` first. The pinned images target Linux x86-64.

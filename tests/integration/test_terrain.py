@@ -188,6 +188,10 @@ def test_manual_all_and_refresh(isolated, monkeypatch):
     assert not terrain.components(isolated)["contours"].ready
     assert main(COMMAND + ["contours"]) == 0
     assert_queryable(isolated)
+    assert main(["styles", "validate", "topographic"]) == 0
+    assert main(COMMAND + ["contours", "--interval-m", "40"]) == 0
+    assert main(["styles", "validate", "topographic"]) == 1
+    assert main(["styles", "validate", "minimalist"]) == 0
 
 
 @pytest.mark.parametrize("defect", ["empty", "grid", "invalid"])

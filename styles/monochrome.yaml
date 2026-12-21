@@ -1,0 +1,211 @@
+# Monochrome | Neutral grey separations and a dashed, white-cased route for print.
+# The values below are this preset's shipped defaults. Every structural key is required.
+# Quote six-digit #RRGGBB colors. Dimensions are final output pixels; print symbols use mm.
+# Edit literal values only. Validate with: python -m local_gis.cli styles validate monochrome
+version: 1  # Integer 1 selects this contract; another version requires a matching schema.
+id: monochrome  # Preset ID must match this filename: minimalist, topographic, street or monochrome.
+page:  # Output geometry and ground extent. All four permitted request overrides are validated together.
+  width_px: 1600  # Default output width, integer 256–8192 px; width × height must stay within 16 million pixels.
+  height_px: 1100  # Default height, integer 256–8192 px; changes map aspect and physical page height.
+  dpi: 180  # Integer 72–600 pixels/inch. Physical side in mm = pixels × 25.4 / dpi, also for vector pages.
+  margin_mm: 6  # Outer inset on all sides, 2–30 mm. Keep at least 90 × 90 mm inside margins.
+  background: "#FFFFFF"  # Opaque page and map ground, quoted #RRGGBB; visible through gaps in all layers.
+  padding_m: 220  # Add 10–50000 m per edge around the projected route before fitting map aspect.
+  min_extent_m: 250  # Minimum extent on each axis, 50–100000 m; frames single points and very short routes.
+layout:  # Print furniture in the page interior. Visible corner items must occupy different corners.
+  font: DejaVu Sans Mono  # Local family for all text: DejaVu Sans, DejaVu Serif or DejaVu Sans Mono; fallback DejaVu Sans.
+  ink: "#202020"  # Quoted #RRGGBB for title and furniture lettering, legend captions, arrow and bar marks.
+  panel: "#FFFFFF"  # Opaque #RRGGBB panel behind corner furniture and alternate scale-bar segments; contrast with ink.
+  furniture_size_pt: 9  # Legend, grid-north caption and scale labels, 6–24 print points (72 pt/inch).
+  title:  # Optional plain-text request title in a separate header; absent text consumes no header.
+    visible: true  # true reserves a header when a title is supplied; false suppresses that request title.
+    align: left  # Horizontal alignment within the header: left, center or right.
+    size_pt: 16  # Title lettering, 6–24 pt; larger text consumes more header space.
+  legend:  # Layout item for route and visible map symbols; tuck it inside the map frame.
+    visible: true  # Boolean: true draws route and visible map symbols; false frees this corner.
+    corner: bottom_right  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+  north_arrow:  # Layout item for projected grid north; tuck it inside the map frame.
+    visible: true  # Boolean: true draws projected grid north; false frees this corner.
+    corner: top_right  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+  scale_bar:  # Layout item for linked metric map scale; tuck it inside the map frame.
+    visible: true  # Boolean: true draws linked metric map scale; false frees this corner.
+    corner: bottom_left  # Anchor in map: top_left, top_right, bottom_left or bottom_right. Distinct when visible.
+  attribution:  # Mandatory full-width source-credit footer. Source names, license text and URLs come from the catalog.
+    align: left  # Credit alignment in footer: left or right. Wrapping must preserve every credit.
+    size_pt: 8.5  # Credit font, 8–14 pt. Footer grows to fit; never hide, truncate or shrink credits.
+    color: "#202020"  # Opaque #RRGGBB credit lettering. Contrast on attribution.background must reach 4.5:1.
+    background: "#FFFFFF"  # Opaque #RRGGBB footer fill isolates credits from terrain and route; pair with color.
+label_theme:  # Shared map label typography. Each vector layer and contour tier has its own label switch.
+  field: name  # OSM text source only: name, name:pt or name:en. Localized keys fall back to name. Empty names are skipped.
+  size_pt: 8  # OSM and contour label size, 6–24 pt; uses layout.font.
+  color: "#202020"  # Quoted #RRGGBB OSM and elevation label lettering; choose contrast against halo.
+  halo_color: "#FFFFFF"  # Quoted #RRGGBB text buffer fill; applied only when halo_mm exceeds zero.
+  halo_mm: 0.35  # Text buffer radius, 0–2 mm; 0 switches off the buffer for map labels.
+  max_scale_denominator: 60000  # OSM labels draw at 1:N where N is at most this integer (100–10000000). Contours use tier thresholds.
+  allow_overlap: false  # Boolean for map labels: false lets QGIS suppress collisions using priorities; true permits overlapping labels.
+layers:  # Bottom-to-top drawing sequence. Move whole entries; include all ten IDs exactly once. Route always follows.
+  - id: landcover  # Layer selector. OSM land-cover polygons; default paints unlisted classes.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.85  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 2  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      fill: "#F1F1F1"  # Quoted #RRGGBB for polygon interior or circular marker face.
+      stroke: "#F1F1F1"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.08  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: forest, wood, scrub, grass, farmland, residential, park.
+      "forest":  # Complete replacement symbol only for landcover class forest; remove entry to use symbol.
+        fill: "#DFDFDF"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#DFDFDF"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.1  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      "wood":  # Complete replacement symbol only for landcover class wood; remove entry to use symbol.
+        fill: "#DFDFDF"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#DFDFDF"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.1  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: hillshade  # Layer selector. Local, precomputed DEM illumination; enabling requires a ready matching raster.
+    visible: false  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.18  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+  - id: water_areas  # Layer selector. Polygon members of osm.water only; filled areas.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 1  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 3  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      fill: "#E5E5E5"  # Quoted #RRGGBB for polygon interior or circular marker face.
+      stroke: "#969696"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.16  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: water, lake, pond, river, reservoir.
+      "reservoir":  # Complete replacement symbol only for water_areas class reservoir; remove entry to use symbol.
+        fill: "#E5E5E5"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#969696"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.25  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: water_lines  # Layer selector. Linear osm.water features only; stream and river strokes.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.95  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 4  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      stroke: "#969696"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.22  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: river, stream, canal, drain.
+      "river":  # Complete replacement symbol only for water_lines class river; remove entry to use symbol.
+        stroke: "#969696"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.48  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: buildings  # Layer selector. OSM building footprints, outlined and filled.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.85  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 2  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      fill: "#D3D3D3"  # Quoted #RRGGBB for polygon interior or circular marker face.
+      stroke: "#BABABA"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.12  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: yes, house, residential, church, industrial.
+      "church":  # Complete replacement symbol only for buildings class church; remove entry to use symbol.
+        fill: "#D3D3D3"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#202020"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.19  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: admin  # Layer selector. Stroke only the boundaries of administrative polygons.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.5  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 2  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      stroke: "#A1A1A1"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.13  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: quoted 2, 6, 7, 8 (admin_level).
+      "6":  # Complete replacement symbol only for admin class 6; remove entry to use symbol.
+        stroke: "#A1A1A1"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.28  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: contours  # Layer selector. Indexed terrain lines from the published DEM; use generated integer elevation_m.
+    visible: false  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.88  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    interval_m: 20  # Minor elevation step, integer 1–2000 m. When enabled it must be a whole multiple of the generated base.
+    major_interval_m: 100  # Index contour step, integer 2–10000 m; strictly larger than and divisible by interval_m.
+    minor:  # Intermediate lines, excluding multiples of major_interval_m.
+      visible: true  # Set false to omit this tier and its labels; an enabled contour layer needs at least one visible tier.
+      stroke: "#B6B6B6"  # Quoted #RRGGBB contour ink, independent of the other tier.
+      width_mm: 0.13  # Printed contour width, 0.05–6 mm; use a wider index line to distinguish relief.
+      labels: false  # true labels this visible tier with integer elevation and m; uses shared label ink, halo and font.
+      repeat_mm: 100  # Repeat distance along a labeled line, 5–300 print mm; decluttering may remove repeats.
+      max_scale_denominator: 24000  # Integer 100–10000000: show elevation labels only at 1:N with N at or below this value.
+    major:  # Index lines, including zero and negative multiples of major_interval_m.
+      visible: true  # Set false to omit this tier and its labels; an enabled contour layer needs at least one visible tier.
+      stroke: "#808080"  # Quoted #RRGGBB contour ink, independent of the other tier.
+      width_mm: 0.28  # Printed contour width, 0.05–6 mm; use a wider index line to distinguish relief.
+      labels: true  # true labels this visible tier with integer elevation and m; uses shared label ink, halo and font.
+      repeat_mm: 70  # Repeat distance along a labeled line, 5–300 print mm; decluttering may remove repeats.
+      max_scale_denominator: 80000  # Integer 100–10000000: show elevation labels only at 1:N with N at or below this value.
+  - id: roads  # Layer selector. Linear OSM roads, paths and tracks.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 1  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 5  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      stroke: "#BABABA"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.24  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: motorway, trunk, primary, secondary, tertiary, residential, service, unclassified, track, path, footway, cycleway, steps.
+      "primary":  # Complete replacement symbol only for roads class primary; remove entry to use symbol.
+        stroke: "#787878"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.52  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      "secondary":  # Complete replacement symbol only for roads class secondary; remove entry to use symbol.
+        stroke: "#787878"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.36  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      "motorway":  # Complete replacement symbol only for roads class motorway; remove entry to use symbol.
+        stroke: "#787878"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.65  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      "path":  # Complete replacement symbol only for roads class path; remove entry to use symbol.
+        stroke: "#999999"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.13  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      "track":  # Complete replacement symbol only for roads class track; remove entry to use symbol.
+        stroke: "#999999"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.18  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+  - id: places  # Layer selector. Settlement markers at points or representative positions.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 1  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: true  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 8  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      fill: "#FFFFFF"  # Quoted #RRGGBB for polygon interior or circular marker face.
+      stroke: "#202020"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.2  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      diameter_mm: 1.5  # Circle diameter in print mm, 0.5–12; larger values emphasize point features.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: city, town, village, hamlet, suburb, locality.
+      "city":  # Complete replacement symbol only for places class city; remove entry to use symbol.
+        fill: "#FFFFFF"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#202020"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.28  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+        diameter_mm: 2.4  # Circle diameter in print mm, 0.5–12; larger values emphasize point features.
+  - id: pois  # Layer selector. Named feature markers at points or representative positions.
+    visible: true  # true draws this layer; false disables its symbols and any labels while retaining settings.
+    opacity: 0.95  # Layer opacity fraction, greater than 0 through 1; smaller values reveal layers below.
+    labels: false  # Set true to label named features when visible and inside label_theme scale threshold.
+    priority: 6  # OSM label priority 0–10 (10 highest); used by collision placement when labels are enabled.
+    symbol:  # Complete base symbol for features without a matching class override.
+      fill: "#FFFFFF"  # Quoted #RRGGBB for polygon interior or circular marker face.
+      stroke: "#999999"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+      width_mm: 0.18  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+      diameter_mm: 1.3  # Circle diameter in print mm, 0.5–12; larger values emphasize point features.
+    classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: peak, viewpoint, spring, museum, cafe, castle.
+      "peak":  # Complete replacement symbol only for pois class peak; remove entry to use symbol.
+        fill: "#808080"  # Quoted #RRGGBB for polygon interior or circular marker face.
+        stroke: "#202020"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
+        width_mm: 0.22  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
+        diameter_mm: 2  # Circle diameter in print mm, 0.5–12; larger values emphasize point features.
+route:  # Mandatory GPX overlay above all basemap layers. Draw each segment separately.
+  stroke: "#191919"  # Quoted #RRGGBB route ink; choose a strong contrast with casing and map.
+  width_mm: 1.05  # Core stroke width in print mm, 0.05–6; scales with export DPI.
+  opacity: 1  # Overlay opacity fraction, greater than 0 through 1, applied to the route including markers and casing.
+  pattern: dash  # Core line style: solid or dash (Qt standard dash); casing remains continuous.
+  casing:  # Understroke following the route; separates it from high-detail basemaps.
+    visible: true  # true draws a wider solid underlay before the route core; false disables casing.
+    color: "#FFFFFF"  # Quoted #RRGGBB casing ink; only used when visible.
+    edge_mm: 0.48  # Added width on EACH side, 0.05–6 mm; total underlay width = width_mm + 2 × edge_mm.
+  start:  # Marker on the first route sample in document order.
+    visible: true  # Boolean: true adds this endpoint marker; false keeps the route core alone at this end.
+    diameter_mm: 3.2  # Marker size 1–15 print mm; start is circular, end is square.
+    color: "#575757"  # Solid marker fill #RRGGBB; outline uses the route.stroke ink.
+  end:  # Marker on the last route sample in document order.
+    visible: true  # Boolean: true adds this endpoint marker; false keeps the route core alone at this end.
+    diameter_mm: 2.8  # Marker size 1–15 print mm; start is circular, end is square.
+    color: "#111111"  # Solid marker fill #RRGGBB; outline uses the route.stroke ink.
