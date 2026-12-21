@@ -82,3 +82,29 @@ def test_retry_limit_and_atomic_transfer(tmp_path, monkeypatch, succeed):
                 source.acquire(client, snapshot, tmp_path, inspect)
             assert not list(tmp_path.iterdir())
     assert attempts == [URL] * 3
+
+
+def test_freshness_provider_deadline(monkeypatch):
+    import subprocess
+    import sys
+
+    from local_gis.datasets import freshness
+
+    run = subprocess.run
+    def stalled_provider(args, **kwargs):
+        return run([sys.executable, "-c", "import time; time.sleep(20)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", stalled_provider)
+    assert freshness.probe(1) is None
+
+
+def test_freshness_ambiguous_snapshot():
+    from local_gis.datasets.freshness import osm_result
+
+    active = SimpleNamespace(provider="Geofabrik", version="portugal-251231.osm.pbf",
+                             provider_md5="f" * 32, source_bytes=128)
+    same_day = source.Snapshot(size=128, url=URL, md5="a" * 32)
+    assert osm_result(active, same_day) == "unknown"
+    assert osm_result(active, source.Snapshot(size=512, md5=active.provider_md5, url=URL)) == "unknown"
+    active.version = "portugal-260101.osm.pbf"
+    assert osm_result(active, same_day) == "unknown"

@@ -63,6 +63,16 @@ def retry(operation):
             time.sleep(2**attempt)
 
 
+def snapshot_date(filename):
+    match = re.fullmatch(r"portugal-([0-9]{6})\.osm\.pbf", filename)
+    if match:
+        try:
+            return datetime.strptime(match[1], "%y%m%d").date()
+        except ValueError:
+            pass
+    return None
+
+
 def discover(client: httpx.Client) -> Snapshot:
     def metadata():
         head = client.head(LATEST, follow_redirects=True)
@@ -72,13 +82,13 @@ def discover(client: httpx.Client) -> Snapshot:
         size = head.headers.get("content-length", "")
         if not match or not size.isdecimal() or not 0 < int(size) <= MAX_BYTES:
             raise ImportFailure("Unexpected Geofabrik redirect or size. Check the Portugal download page.")
-        try:
-            datetime.strptime(match[1], "%y%m%d")
-        except ValueError as exc:
-            raise ImportFailure("Invalid Geofabrik snapshot date.") from exc
+        if not snapshot_date(url.rsplit("/", 1)[1]):
+            raise ImportFailure("Invalid Geofabrik snapshot date.")
         # Pin the sidecar to the dated redirect, even during daily rollover.
         with client.stream("GET", url + ".md5") as response:
             response.raise_for_status()
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ImportFailure("Expected an uncompressed Geofabrik checksum.")
             body = bytearray()
             for chunk in response.iter_bytes(chunk_size=512):
                 body.extend(chunk)

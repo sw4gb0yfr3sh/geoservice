@@ -108,7 +108,7 @@ docker compose exec -T gis python -m local_gis.cli datasets import europe/portug
 docker compose exec -T db df -h /var/lib/postgresql/data
 ```
 
-The 2026-12-19 snapshot was 431,410,688 bytes. Allow roughly 1.4 GiB of extra geographic storage and 27 GiB of extra database space for that snapshot. These are planning estimates. Check available host space as well as Docker's virtual disk. Full-country resource usage is unmeasured.
+The 2026-12-19 snapshot was 431,410,688 bytes. Allow roughly 1.4 GiB of extra geographic storage and 27 GiB of extra database space for that snapshot. These are planning estimates. Check available host space as well as Docker's virtual disk. The working OSM-only database measured 2,195,347,123 bytes and the geographic tree 412 MiB. Peak import space and nationwide terrain remain unmeasured.
 
 **The next command authorizes the full PBF download and local processing.** Run it manually only when ready.
 
@@ -175,6 +175,28 @@ docker compose down              # remove containers, retain pgdata and host fil
 ```
 
 Avoid `down -v` as it deletes the database volume. Keep private files in the ignored data tree or outside Git. Store backups separately.
+
+### Operator commands
+
+Run these in the WSL checkout with the stack healthy. The first request always reads cached state. The CLI explicitly checks small provider metadata, and the optional HTTP check honors a one-hour cache and a single-flight lock. An offline provider or incomparable DEM release reports `unknown`.
+
+```bash
+curl -fsS http://127.0.0.1:8000/health
+docker compose exec -T gis python -m local_gis.cli datasets check-updates europe/portugal/mainland
+curl -fsS -i 'http://127.0.0.1:8000/health?check_updates=true'
+docker compose exec -T gis df -h /data
+docker compose exec -T db df -h /var/lib/postgresql/data
+```
+
+Back up the catalog, database, referenced source files, rasters and manifest together. Use a new destination name and keep a copy on independent storage. The optional restore example creates a **new database and a new geographic root**. The running service continues to use its existing pair until the operator changes the configuration.
+
+```bash
+docker compose exec -T gis mkdir -p /data/backups
+docker compose exec -T gis python -m local_gis.cli backup /data/backups/before-refresh
+docker compose exec -T gis python -m local_gis.cli restore /data/backups/before-refresh --new-database gis_recovered --new-data-root /data/recovered
+```
+
+For manual reimport, plan the component with `datasets import … --dry-run`, then repeat without that flag. Use `--force` for an intentional rebuild. Refresh contours and hillshade after a DEM change. The maintenance guide covers failed publication, recovery verification, moving machines, storage inspection, dependency upgrades, future regions and WSL troubleshooting. [Operator runbook](docs/maintenance.md) · [Tested restore drill](docs/maintenance.md#backup-and-restore-drill)
 
 ## Verify the running platform
 

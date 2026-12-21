@@ -41,7 +41,7 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
             "SELECT pg_try_advisory_lock(71342103, hashtext(%s))", (f"{REGION}/{lock_group}",)
         ).fetchone()
         if not acquired:
-            raise RuntimeError("Import already running for this component")
+            raise RuntimeError("Import or backup already running for this component")
         with conn.transaction():
             conn.execute("""
                 UPDATE dataset_revisions SET state='failed', finished_at=clock_timestamp(),

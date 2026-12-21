@@ -33,6 +33,8 @@ def display(region: Region, *, detail: bool) -> None:
             print(f"  {source.provider} {source.version} ({source.source_bytes} bytes), {source.license}")
             print(f"  {source.attribution}  SHA-256 {source.sha256}")
             print(f"  Source date {source.source_date or '-'}  {' '.join(source.urls)}")
+            for path in source.files:
+                print(f"  Source file {path}")
             for layer in active.layers:
                 print(f"  {layer.name}  {layer.table or layer.file}  EPSG:{layer.srid}  "
                       f"records={layer.records if layer.records is not None else '-'} "
@@ -57,9 +59,16 @@ def display(region: Region, *, detail: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m local_gis.cli")
     groups = parser.add_subparsers(dest="group", required=True)
+    backup = groups.add_parser("backup", help="create a new database and geographic artifact bundle")
+    backup.add_argument("destination", type=Path)
+    restore = groups.add_parser("restore", help="restore only into a new database and new directory")
+    restore.add_argument("bundle", type=Path)
+    restore.add_argument("--new-database", required=True)
+    restore.add_argument("--new-data-root", required=True, type=Path)
     datasets = groups.add_parser("datasets").add_subparsers(dest="action", required=True)
     datasets.add_parser("list").add_argument("--json", action="store_true")
     datasets.add_parser("status").add_argument("region", choices=[REGION])
+    datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", choices=[REGION])
     datasets.add_parser("sync", help="refresh the manifest from PostGIS")
     importer = datasets.add_parser("import", help="publish OSM, local terrain or both")
     importer.add_argument("region", choices=[REGION])
@@ -103,6 +112,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Valid {preset}.yaml")
             return 0
         settings = Settings()
+        if args.group == "backup":
+            from local_gis.datasets.backup import backup
+            backup(settings, args.destination)
+            return 0
+        if args.group == "restore":
+            from local_gis.datasets.backup import restore
+            restore(settings, args.bundle, args.new_database, args.new_data_root)
+            return 0
         if args.action == "import":
             component = args.component
             if args.sha256 is not None and (component not in ("osm", "all") or not args.from_local):
@@ -130,7 +147,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         with connect(settings) as conn:
             check_schema(conn)
-            if args.action == "validate":
+            if args.action == "check-updates":
+                from local_gis.datasets.freshness import check_updates
+                outcome = check_updates(conn, settings, use_cache=False)
+                print("Freshness check:", outcome)
+                display(inventory(conn, settings.data_root).regions[0], detail=True)
+            elif args.action == "validate":
                 definition, _ = validate_region(conn)
                 print(f"Valid {definition.id} {definition.coverage.version} EPSG:4326")
             elif args.action == "load":

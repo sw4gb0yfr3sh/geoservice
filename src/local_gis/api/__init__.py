@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
@@ -18,6 +18,7 @@ from local_gis.api.maps import register_maps
 from local_gis.api.track import register_track
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
+from local_gis.datasets.freshness import check_updates as refresh_sources
 from local_gis.datasets.models import Component, ComponentStatus, Inventory
 from local_gis.db import SchemaError, check_schema, connect
 
@@ -89,11 +90,15 @@ def create_app(settings: Settings) -> FastAPI:
         error = Error(code="internal_error", message="Check the service logs and retry.")
         return JSONResponse(error.model_dump(), status_code=500)
 
-    def read_catalog() -> tuple[str, str, Inventory] | JSONResponse:
+    def read_catalog(check_response: Response | None = None) -> tuple[str, str, Inventory] | JSONResponse:
         try:
             with connect(settings) as conn:
-                conn.execute("SET TRANSACTION READ ONLY")
+                if check_response is None:
+                    conn.execute("SET TRANSACTION READ ONLY")
                 revision, version = check_schema(conn)
+                if check_response is not None:
+                    check_response.headers["X-Update-Check"] = refresh_sources(conn, settings, use_cache=True)
+                    check_response.headers["Cache-Control"] = "no-store"
                 return revision, version, inventory(conn, settings.data_root)
         except (SchemaError, ValidationError, psycopg.ProgrammingError) as exc:
             log.warning("Schema check failed (%s)", type(exc).__name__)
@@ -112,9 +117,9 @@ def create_app(settings: Settings) -> FastAPI:
     errors = {503: {"model": Unavailable}, 500: {"model": Error}}
 
     @app.get("/health", responses=errors)
-    def health() -> Health:
-        """Local health. Ready requires published OSM. Freshness uses the cached check only."""
-        result = read_catalog()
+    def health(response: Response, check_updates: bool = False) -> Health:
+        """Local health with cached freshness. Explicit check_updates applies a TTL and single-flight guard."""
+        result = read_catalog(response if check_updates else None)
         if isinstance(result, JSONResponse):
             return result
         revision, version, catalog = result

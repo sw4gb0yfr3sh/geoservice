@@ -1,0 +1,140 @@
+"""Portable, operator-invoked database and immutable artifact backups."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+from psycopg import sql
+
+from local_gis.datasets.catalog import inventory
+from local_gis.datasets.freshness import CHECK_LOCK
+from local_gis.datasets.models import REGION, Layer, Source
+from local_gis.datasets.storage import layout
+from local_gis.db import check_schema, connect
+
+REGION_DIR = Path("global") / REGION
+MIRROR = REGION_DIR / "manifests/catalog.json"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def pg_tool(program, settings, *args):
+    env = dict(os.environ, PGHOST=settings.db_host, PGPORT=str(settings.db_port),
+               PGDATABASE=settings.db_name, PGUSER=settings.db_user,
+               PGPASSWORD=settings.db_password.get_secret_value(),
+               PGCONNECT_TIMEOUT=str(settings.db_timeout_seconds))
+    proc = subprocess.run([program, "--no-password", *args], env=env)
+    if proc.returncode:
+        raise RuntimeError(f"{program} failed. Inspect its diagnostic, storage space and database version.")
+
+
+def backup(settings, destination):
+    destination = destination.resolve()
+    data = settings.data_root.resolve()
+    if destination.is_relative_to(data / "global"):
+        raise RuntimeError("Choose a new backup directory outside the geographic tree.")
+    with connect(settings) as conn:
+        check_schema(conn)
+        for group in ("osm", "terrain"):
+            if not conn.execute("SELECT pg_try_advisory_xact_lock(71342103,hashtext(%s))",
+                                (f"{REGION}/{group}",)).fetchone()[0]:
+                raise RuntimeError("An import is running. Retry after publication.")
+        if not conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (CHECK_LOCK,)).fetchone()[0]:
+            raise RuntimeError("A freshness check is running. Retry after completion.")
+        # Include every successful revision so retained history can be recovered too.
+        files = {}
+        for component, source, layers in conn.execute(
+            "SELECT component, source, layers FROM dataset_revisions WHERE state='ready' AND region_id=%s", (REGION,)
+        ):
+            src = Source.model_validate(source)
+            for name in src.files:
+                files[name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
+            for record in layers:
+                layer = Layer.model_validate(record)
+                if layer.file:
+                    files[layer.file] = layer.raster.sha256 if layer.raster else None
+        snapshot = inventory(conn, data)
+        try:
+            destination.mkdir(mode=0o700)
+        except FileExistsError:
+            raise RuntimeError("Backup destination already exists. Choose a new directory name.") from None
+        except FileNotFoundError:
+            raise RuntimeError("Create the backup parent directory on the intended filesystem first.") from None
+        # An interrupted bundle has no completion manifest.
+        manifest = {"version": 1, "created_at": datetime.now(UTC).isoformat(), "sha256": {}}
+        hashes = manifest["sha256"]
+        for name, expected in sorted(files.items()):
+            rel = REGION_DIR / name
+            source_path = data / rel
+            if source_path.resolve() != source_path or not source_path.is_file():
+                raise RuntimeError(f"Missing catalog dependency {rel}. Recover it before backing up.")
+            target = destination / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_path, target)
+            hashes[str(rel)] = digest(target)
+            if expected and hashes[str(rel)] != expected:
+                raise RuntimeError(f"Catalog checksum mismatch for {rel}. Inspect the source copy.")
+        mirror = destination / MIRROR
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_text(snapshot.model_dump_json(indent=2) + "\n")
+        hashes[str(MIRROR)] = digest(mirror)
+        dump = destination / "database.dump"
+        pg_tool("pg_dump", settings, "--format=custom", "--no-owner", "--no-acl", "--file", str(dump))
+        hashes[dump.name] = digest(dump)
+        complete = destination / "backup.json.partial"
+        complete.write_text(json.dumps(manifest, indent=2) + "\n")
+        complete.rename(destination / "backup.json")
+    print(f"Backup complete. {len(files)} geographic files plus the catalog mirror and database dump.")
+
+
+def restore(settings, bundle, database, data_root):
+    bundle, data_root = bundle.resolve(), data_root.resolve()
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", database) or database in ("postgres", "template0", "template1"):
+        raise RuntimeError("Choose a new lowercase database name.")
+    if data_root.exists() or data_root.is_relative_to(bundle) or data_root.is_relative_to(settings.data_root.resolve() / "global"):
+        raise RuntimeError("Choose a new data directory outside the bundle and geographic tree.")
+    try:
+        index = json.loads((bundle / "backup.json").read_text())
+        hashes = index["sha256"]
+        if index["version"] != 1 or not isinstance(hashes, dict) or not {"database.dump", str(MIRROR)} <= hashes.keys():
+            raise ValueError
+        for name, checksum in hashes.items():
+            path = bundle / name
+            if name not in ("database.dump", str(MIRROR)) and not re.fullmatch(
+                re.escape(str(REGION_DIR)) + r"/(?:raw|derived)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*", name
+            ):
+                raise ValueError
+            if path.resolve() != path or not path.is_file() or digest(path) != checksum:
+                raise ValueError
+    except (OSError, KeyError, TypeError, ValueError):
+        raise RuntimeError("Backup is incomplete, damaged or incompatible. Verify your backup copy.") from None
+    target = settings.model_copy(update={"db_name": database, "data_root": data_root})
+    with connect(settings) as conn:
+        conn.autocommit = True
+        if conn.execute("SELECT 1 FROM pg_database WHERE datname=%s", (database,)).fetchone():
+            raise RuntimeError("Database already exists. Choose a new database name.")
+        data_root.mkdir(mode=0o700)
+        conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(database)))
+    # Never clean or drop anything on failure. Only fresh targets are accepted on a retry.
+    for name in hashes:
+        if name != "database.dump":
+            dest = data_root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(bundle / name, dest)
+    layout(data_root)
+    pg_tool("pg_restore", target, "--dbname", database, "--exit-on-error", "--single-transaction",
+            "--no-owner", "--no-acl", str(bundle / "database.dump"))
+    with connect(target) as conn:
+        check_schema(conn)
+        restored = inventory(conn, data_root).model_dump(mode="json")
+    if restored != json.loads((data_root / MIRROR).read_text()):
+        raise RuntimeError("Restored inventory differs from the backup. Inspect targets before switching service.")
+    print(f"Restore verified. Database {database} and new geographic root are ready for inspection.")

@@ -31,6 +31,11 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       python3-python-multipart=0.0.20-1.1~deb13u1 python3-defusedxml=0.7.1-3 \
     && rm -rf /var/lib/apt/lists/*
 
+# Matching major-version client for portable custom-format backups and recovery drills.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      postgresql-client-17=17.12-0+deb13u1 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
 RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime

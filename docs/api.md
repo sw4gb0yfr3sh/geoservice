@@ -1,6 +1,6 @@
 # Inventory API · 0.2.0
 
-Run these read-only requests against the local service. The health and inventory endpoints take no parameters. The [OpenAPI document](http://127.0.0.1:8000/openapi.json) describes the full response schemas, nullable fields and enumerations. [Swagger UI](http://127.0.0.1:8000/docs) is available offline.
+Ordinary health and inventory requests read the local catalog. Health also accepts an explicit metadata check. The [OpenAPI document](http://127.0.0.1:8000/openapi.json) describes the full response schemas, nullable fields and enumerations. [Swagger UI](http://127.0.0.1:8000/docs) is available offline.
 
 ```bash
 curl -fsS http://127.0.0.1:8000/health
@@ -40,6 +40,14 @@ HTTP 200 returns the same JSON object as `datasets list --json` and the generate
 For terrain, `source.tile_sha256` maps original TIFF names to digests on the DEM revision. Derived products name the DEM via `source.parent_revision`. Layers carry `processing`, `vertical_reference` and optional `raster` metadata including projected bounds, dimensions, nodata, overview factors, valid pixel count and checksum. See [terrain processing](data-sources.md#processing-and-sampling). Raster readiness checks presence and size. Contours require both the revision table and stable view. Derived products require the matching usable DEM. Their `current` describes local generation against that DEM. Publishing a new DEM marks old derivatives `newer_available` and unusable until regenerated. A missing file can change live readiness before the next manifest sync.
 
 ## GET /health
+
+`check_updates` is an optional boolean, default `false`. A plain request always uses the cached source statuses. To request a check, use:
+
+```bash
+curl -fsS -i 'http://127.0.0.1:8000/health?check_updates=true'
+```
+
+The explicit request returns the same JSON schema and the header `X-Update-Check` with `updated`, `cached` (inside the TTL) or `in_progress` (another checker or backup holds the lock). In the latter case the response shows the last committed cache. An unreachable provider returns `unknown` with a fresh `checked_at` on a completed check. It leaves local availability and HTTP health status unchanged. The request updates freshness metadata and its mirror. The provider deadline defaults to 8 seconds, and TTL defaults to one hour. [Configuration and comparison rules](maintenance.md#check-for-updates)
 
 HTTP 200 indicates that PostGIS and the schema are available. Example after initial startup follows.
 

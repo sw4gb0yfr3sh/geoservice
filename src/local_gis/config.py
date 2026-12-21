@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     db_name: str = Field(default="local_gis", min_length=1)
     db_password: SecretStr = Field(min_length=1)
     db_timeout_seconds: int = Field(default=5, ge=2, le=10)
+    freshness_ttl_seconds: int = Field(default=3600, ge=0, le=604800)
+    freshness_timeout_seconds: int = Field(default=8, ge=1, le=30)
     data_root: Path = Path("/data")
     api_host: str = Field(default="127.0.0.1", min_length=1)
     api_port: int = Field(default=8000, ge=1, le=65535)
