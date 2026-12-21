@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from local_gis.datasets.areas import storage_key
 from local_gis.api import create_app
 from local_gis.cli import main
 from local_gis.datasets import freshness, osm_source, terrain
@@ -79,7 +80,7 @@ def test_metadata_cache_and_single_flight(isolated, monkeypatch):
     entry = response.json()["components"][0]
     assert entry["freshness"] == "unknown" and entry["checked_at"] != checked
     assert client.get(explicit).headers["X-Update-Check"] == "cached" and len(calls) == 9
-    mirror = isolated.data_root / "global" / REGION / "manifests/catalog.json"
+    mirror = isolated.data_root / "global" / storage_key(REGION) / "manifests/catalog.json"
     assert json.loads(mirror.read_text()) == client.get("/datasets").json()
 
 

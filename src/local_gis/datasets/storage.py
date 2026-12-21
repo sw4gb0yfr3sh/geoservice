@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from local_gis.datasets.areas import storage_key
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.models import REGION
@@ -11,7 +12,7 @@ from local_gis.db import connect
 
 
 def layout(root: Path) -> Path:
-    base = root / "global" / REGION
+    base = root / "global" / storage_key(REGION)
     for directory in ("raw/osm", "raw/elevation", "staging", "derived/elevation", "manifests"):
         path = base / directory
         for parent in path.relative_to(root).parents:

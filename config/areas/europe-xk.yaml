@@ -1,0 +1,9 @@
+id: "europe/xk"
+iso2: "XK"
+geofabrik_id: "kosovo"
+english_name: "Kosovo"
+native_name: "Kosovë / Косово"
+default_languages: ["sq", "sr"]
+admin_levels: {"2": "country", "4": "district", "6": "municipality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Prishtinë", "lat": 42.66, "lon": 21.16}, {"name": "Prizren", "lat": 42.21, "lon": 20.74}]

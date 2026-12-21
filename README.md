@@ -18,7 +18,7 @@ Windows client → localhost:8000 → FastAPI (gis)
                                       ↑ local styles, vectors and terrain
 ```
 
-A clean installation starts with empty dataset slots. The release fixture exercises all five routes. On 2026-12-21 the operator deployment had real mainland OSM. Full mainland terrain acceptance is pending. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
+A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. The current import and map tools remain scoped to mainland Portugal. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
 
 ## Start from Windows
 
@@ -90,7 +90,7 @@ On the WSL2 x86-64 release run the fixture occupied 180 KiB under `/data/global`
 
 ## Inspect coverage and inventory
 
-Startup applies pending migrations, checks the packaged region, creates the geographic directories and refreshes the manifest. The only configured region is `europe/portugal/mainland`. No source acquisition runs on startup.
+Startup applies pending migrations, checks the packaged region, creates the geographic directories and refreshes the manifest. The packaged coverage is `europe/pt/mainland`. The previous ID `europe/portugal/mainland` remains an API and CLI alias. Country policies under `config/areas/` do not install geography. No source acquisition runs on startup.
 
 ```bash
 docker compose exec -T gis python -m local_gis.cli regions validate

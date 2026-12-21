@@ -1,4 +1,4 @@
-# Inventory API · 0.2.0
+# Local GIS API · 0.3.0
 
 Ordinary health and inventory requests read the local catalog. Health also accepts an explicit metadata check. The [OpenAPI document](http://127.0.0.1:8000/openapi.json) describes the full response schemas, nullable fields and enumerations. [Swagger UI](http://127.0.0.1:8000/docs) is available offline.
 
@@ -34,7 +34,7 @@ HTTP 200 returns the same JSON object as `datasets list --json` and the generate
 ```
 
 - `state` describes the latest attempt. It can be `absent`, `importing`, `ready` or `failed`. `latest_attempt` includes the revision ID, state, start, optional finish and optional safe error.
-- `ready` indicates a usable published revision. A terrain product can retain an active reference while unavailable. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. A missing cataloged OSM table makes the component unavailable. Reimport a verified source to repair it. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. Paths within revisions are relative to the region storage directory. Tables are identifiers, never SQL fragments.
+- `ready` indicates a usable published revision. A terrain product can retain an active reference while unavailable. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. A missing cataloged OSM table makes the component unavailable. Reimport a verified source to repair it. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. A revision lists its `area_ids` and `owner_area`. Its files are relative to the owner’s `storage` directory. Multiple areas may share a revision ID. Tables are identifiers, never SQL fragments.
 - Freshness is independent of readiness. Values are `not_checked`, `unknown`, `current` or `newer_available`. The latter three carry a cached UTC `checked_at`. An unknown result cannot establish currency. No provider check runs here.
 
 For terrain, `source.tile_sha256` maps original TIFF names to digests on the DEM revision. Derived products name the DEM via `source.parent_revision`. Layers carry `processing`, `vertical_reference` and optional `raster` metadata including projected bounds, dimensions, nodata, overview factors, valid pixel count and checksum. See [terrain processing](data-sources.md#processing-and-sampling). Raster readiness checks presence and size. Contours require both the revision table and stable view. Derived products require the matching usable DEM. Their `current` describes local generation against that DEM. Publishing a new DEM marks old derivatives `newer_available` and unusable until regenerated. A missing file can change live readiness before the next manifest sync.
@@ -55,11 +55,12 @@ HTTP 200 indicates that PostGIS and the schema are available. Example after init
 {
   "status": "ok",
   "database": "connected",
-  "schema_version": "004_terrain.sql",
+  "schema_version": "005_areas.sql",
   "postgis_version": "3.7.0",
   "ready": false,
   "reason": "no_geographic_data",
-  "region": "europe/portugal/mainland",
+  "region": "europe/pt/mainland",
+  "area_readiness": {"europe/pt/mainland":false},
   "components": [
     {"component":"osm","state":"absent","ready":false,"freshness":"not_checked","checked_at":null},
     {"component":"dem","state":"absent","ready":false,"freshness":"not_checked","checked_at":null},
@@ -70,7 +71,7 @@ HTTP 200 indicates that PostGIS and the schema are available. Example after init
 }
 ```
 
-Top-level readiness requires published OSM for basic geographic use. Check individual components before terrain-dependent operations. With only terrain available the reason is `osm_unavailable`. With OSM available the reason is null. Degraded lists unavailable components (including optional hillshade) and those with a pending or failed attempt. These flags describe inventory availability.
+Top-level readiness and component details retain their mainland scope. `area_readiness` gives OSM readiness for each registered area. Use `/datasets` for component detail by area. Check individual components before terrain-dependent operations. With only terrain available the reason is `osm_unavailable`. With OSM available the reason is null. Degraded lists unavailable components (including optional hillshade) and those with a pending or failed attempt. These flags describe inventory availability.
 
 Health and inventory return HTTP 503 for connectivity or schema failure, including an incomplete catalog. Example for lost connectivity follows.
 
@@ -82,7 +83,7 @@ For `schema_unavailable`, the database is connected. Check migrations and the pa
 
 ## GET /reverse-geocode
 
-Supply named WGS84 decimal degrees `lat` (−90 to 90) and `lon` (−180 to 180). The optional `region` defaults to `europe/portugal/mainland`. The inclusive POI search radius `radius_m` accepts 0 to 5000 metres and defaults to 500. Zero selects only features touching the point. The optional `lang` defaults to `pt` and accepts a lowercase two- or three-letter language with an optional uppercase country suffix, such as `pt-PT`.
+Supply named WGS84 decimal degrees `lat` (−90 to 90) and `lon` (−180 to 180). Omit `region` to select the covering installed area. Supply a canonical ID from `/datasets` to restrict the search. The V1 spelling `europe/portugal/mainland` is an alias for `europe/pt/mainland`. Replies use canonical IDs. The inclusive POI search radius `radius_m` accepts 0 to 5000 metres and defaults to 500. Zero selects only features touching the point. The optional `lang` defaults to the area’s first configured language (Portuguese on the mainland) and accepts a lowercase two- or three-letter language with an optional uppercase country suffix, such as `pt-PT`.
 
 ```bash
 curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14&lang=en&radius_m=200'
@@ -103,8 +104,9 @@ Response from the repository's synthetic OSM fixture with an empty terrain catal
 
 ```json
 {
-  "region": "europe/portugal/mainland", "coverage": "inside",
+  "region": "europe/pt/mainland", "coverage": "inside",
   "coverage_version": "CAOP2025-50m-v1", "osm_revision": 1,
+  "raw_admin_levels": [{"osm_type":"R","osm_id":201,"name":"Município Teste","admin_level":"7","border_type":null}],
   "hierarchy": {
     "country": null, "country_code": "PT", "region": null, "region_kind": null, "district": null,
     "municipality": {"osm_type":"R","osm_id":201,"name":"Município Teste","admin_level":"7","border_type":null},
@@ -121,9 +123,13 @@ Response from the repository's synthetic OSM fixture with an empty terrain catal
 }
 ```
 
-**Place selection.** The configured DGT coverage mask supplies the country code. Inside that mask, the service tests OSM boundaries with boundary-inclusive `ST_Covers`. Level 2 supplies the country name if available. Level 6 supplies distrito, 7 município/concelho and 8 freguesia. The region slot prefers a covering level 4 administrative area and otherwise uses the district, with its kind explicit. Each selected area retains its source level, border type when tagged, and typed OSM ID (N node, W way, R relation). Missing areas return null. An area with a missing name retains its ID. Municipality, parish and locality are distinct concepts. [OSM Portugal administrative divisions](https://wiki.openstreetmap.org/wiki/Portugal/Divis%C3%B5es_Administrativas)
+**Area selection.** Detection uses boundary-inclusive PostGIS coverage. When several masks cover the point, a subarea takes precedence over a country, then the smaller spheroidal area wins, then the bytewise canonical ID. The decision is independent of import readiness. An explicit registered area can return outside even if another area covers the point. An unregistered area returns 422 `unsupported_region`. On an automatic miss with several registered masks, `region` and `coverage_version` are null. With a sole mask, outside responses still identify it. Each timestamp match follows the same selection rules.
 
-For each level the smallest covering area in EPSG:3763 wins, then OSM type and numeric ID break ties. `overlapping_admin` flags multiple candidates at a level, including shared edges. A locality requires a covering place polygon or an exactly coincident place point, with the same size and ID rule. Names prefer `name:<lang>`, its base language, `name`, then `name:pt`. Candidates with no usable name are omitted from the nearby list. This list contains up to 20 named POIs and natural features, ordered by unrounded WGS84 spheroidal distance to the source geometry, then OSM type and ID. A containing polygon can have distance zero. The lookup uses the GiST geometry indexes on admin/places and the geography expression index on POIs.
+`raw_admin_levels` contains the selected source object at each covering numeric level, including unmapped levels. Curated country definitions map these to the existing nullable hierarchy fields. Without a curated policy only the country level is interpreted; place geometry and named nearby features still apply. The actual covered countries depend on installed masks. Adding a configuration file alone registers no geographic data. [Country definitions](../config/areas/)
+
+**Place selection.** The selected coverage supplies the country code. The following mapping describes Portugal. Inside that mask, the service tests OSM boundaries with boundary-inclusive `ST_Covers`. Level 2 supplies the country name if available. Level 6 supplies distrito, 7 município/concelho and 8 freguesia. The region slot prefers a covering level 4 administrative area and otherwise uses the district, with its kind explicit. Each selected area retains its source level, border type when tagged, and typed OSM ID (N node, W way, R relation). Missing areas return null. An area with a missing name retains its ID. Municipality, parish and locality are distinct concepts. [OSM Portugal administrative divisions](https://wiki.openstreetmap.org/wiki/Portugal/Divis%C3%B5es_Administrativas)
+
+For each level the smallest covering area by spheroidal area wins, then OSM type and numeric ID break ties. `overlapping_admin` flags multiple candidates at a level, including shared edges. A locality requires a covering place polygon or an exactly coincident place point, with the same size and ID rule. Names prefer `name:<lang>`, its base language, `name`, then the area’s configured language tags in order. Candidates with no usable name are omitted from the nearby list. This list contains up to 20 named POIs and natural features, ordered by unrounded WGS84 spheroidal distance to the source geometry, then OSM type and ID. A containing polygon can have distance zero. The lookup uses the GiST geometry indexes on admin/places and the geography expression index on POIs.
 
 **Elevation and client mapping.** The nearest prepared 30 m pixel gives a Copernicus surface height in metres relative to EGM2008. Buildings and vegetation can affect it. Use the elevation revision to find its source and attribution in `/datasets`. Treat GPS latitude and longitude as signed decimal suggestions. A client choosing EXIF GPS fields handles hemisphere, encoding and altitude reference, and decides whether a DSM estimate is appropriate. Keep the datum and provenance when using a height. A point request carries no camera or GPX altitude observation. When a DEM revision exists, the elevation source names its catalog provider. For IPTC/XMP, the country concept comes from the level 2 name and coverage country code, province/state from the selected administrative region, city/municipality from the municipality and sublocation from the locality or parish. A client can omit a municipality if its City field requires a settlement, retain nulls for unavailable names, and review nearby keyword candidates before applying them. Proximity alone cannot establish what a photograph depicts.
 
@@ -138,7 +144,7 @@ For each level the smallest covering area in EPSG:3763 wins, then OSM type and n
 For example, before the first OSM import an inside point returns HTTP 503 with this body.
 
 ```json
-{"code":"osm_unavailable","message":"Import the mainland OSM component and retry."}
+{"code":"osm_unavailable","message":"Import the OSM component for this area and retry."}
 ```
 
 Requests are read-only and use local PostGIS and the local raster. The service disables HTTP access logging and omits input values from validation errors. The query URL still contains the supplied coordinates, so clients should treat it as private.
@@ -190,7 +196,7 @@ for item in response.json()["items"]:
 | `camera_timezone` | Optional installed IANA zone such as `Europe/Lisbon`. Required to interpret a naive capture time. Ambiguous and nonexistent local times have individual reasons `ambiguous_local_time` and `nonexistent_local_time`. Supply an explicit offset to resolve them. Aware times always use their own offset. |
 | `clock_offset_seconds` | Finite number from −86400 to +86400, default 0. **Corrected instant = interpreted camera instant + clock_offset_seconds.** A camera running five seconds fast needs −5. The addition takes place in UTC. |
 | `max_gap_seconds` | Positive number up to 3600, default 30. The time between adjacent GPX samples may equal this limit. Exact matches are available regardless of neighboring gaps. |
-| `lang`, `radius_m` | Same bounds and defaults as the single-point endpoint. All geographic lookups in the batch share one mainland dataset snapshot. |
+| `lang`, `radius_m` | Same bounds and defaults as the single-point endpoint. All geographic lookups in the batch share one catalog snapshot, with area and default language resolved per matched point. |
 
 Use an ISO date and time with seconds (`YYYY-MM-DDTHH:MM:SS`), optional fractional seconds up to six digits, and `Z` or a numeric `±HH:MM` offset for aware instants. GPX times must carry an offset. A space or lowercase `t` can also separate date and time. Invalid calendar values and instants outside the supported datetime range produce `invalid_iso_timestamp` for a capture. A naive capture without a zone produces `timezone_required`.
 

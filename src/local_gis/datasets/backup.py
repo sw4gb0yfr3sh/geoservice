@@ -11,13 +11,15 @@ from pathlib import Path
 
 from psycopg import sql
 
+from local_gis.datasets.areas import LEGACY_MAINLAND, storage_key
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.freshness import CHECK_LOCK
 from local_gis.datasets.models import REGION, Layer, Source
 from local_gis.datasets.storage import layout
 from local_gis.db import check_schema, connect
+from local_gis.db.migrate import migrate
 
-REGION_DIR = Path("global") / REGION
+REGION_DIR = Path("global") / storage_key(REGION)
 MIRROR = REGION_DIR / "manifests/catalog.json"
 
 
@@ -43,24 +45,28 @@ def backup(settings, destination):
         raise RuntimeError("Choose a new backup directory outside the geographic tree.")
     with connect(settings) as conn:
         check_schema(conn)
-        for group in ("osm", "terrain"):
-            if not conn.execute("SELECT pg_try_advisory_xact_lock(71342103,hashtext(%s))",
-                                (f"{REGION}/{group}",)).fetchone()[0]:
-                raise RuntimeError("An import is running. Retry after publication.")
+        # Hold membership stable while enumerating locks and collecting revision dependencies.
+        conn.execute("LOCK TABLE regions IN SHARE MODE")
+        for (area,) in conn.execute("SELECT region_id FROM regions ORDER BY region_id"):
+            for group in ("osm", "terrain"):
+                if not conn.execute("SELECT pg_try_advisory_xact_lock(71342103,hashtext(%s))",
+                                    (f"{area}/{group}",)).fetchone()[0]:
+                    raise RuntimeError("An import is running. Retry after publication.")
         if not conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (CHECK_LOCK,)).fetchone()[0]:
             raise RuntimeError("A freshness check is running. Retry after completion.")
         # Include every successful revision so retained history can be recovered too.
         files = {}
-        for component, source, layers in conn.execute(
-            "SELECT component, source, layers FROM dataset_revisions WHERE state='ready' AND region_id=%s", (REGION,)
+        for area, component, source, layers in conn.execute(
+            "SELECT region_id, component, source, layers FROM dataset_revisions WHERE state='ready'"
         ):
+            base = Path("global") / storage_key(area)
             src = Source.model_validate(source)
             for name in src.files:
-                files[name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
+                files[base / name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
             for record in layers:
                 layer = Layer.model_validate(record)
                 if layer.file:
-                    files[layer.file] = layer.raster.sha256 if layer.raster else None
+                    files[base / layer.file] = layer.raster.sha256 if layer.raster else None
         snapshot = inventory(conn, data)
         try:
             destination.mkdir(mode=0o700)
@@ -71,8 +77,7 @@ def backup(settings, destination):
         # An interrupted bundle has no completion manifest.
         manifest = {"version": 1, "created_at": datetime.now(UTC).isoformat(), "sha256": {}}
         hashes = manifest["sha256"]
-        for name, expected in sorted(files.items()):
-            rel = REGION_DIR / name
+        for rel, expected in sorted(files.items()):
             source_path = data / rel
             if source_path.resolve() != source_path or not source_path.is_file():
                 raise RuntimeError(f"Missing catalog dependency {rel}. Recover it before backing up.")
@@ -109,7 +114,7 @@ def restore(settings, bundle, database, data_root):
         for name, checksum in hashes.items():
             path = bundle / name
             if name not in ("database.dump", str(MIRROR)) and not re.fullmatch(
-                re.escape(str(REGION_DIR)) + r"/(?:raw|derived)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*", name
+                r"global/[a-z]+/(?:[a-z]{2}|portugal)(?:/[a-z0-9-]+)?/(?:raw|derived)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*", name
             ):
                 raise ValueError
             if path.resolve() != path or not path.is_file() or digest(path) != checksum:
@@ -132,9 +137,17 @@ def restore(settings, bundle, database, data_root):
     layout(data_root)
     pg_tool("pg_restore", target, "--dbname", database, "--exit-on-error", "--single-transaction",
             "--no-owner", "--no-acl", str(bundle / "database.dump"))
+    expected = json.loads((data_root / MIRROR).read_text())
+    for area in expected["regions"]:
+        if area["id"] == LEGACY_MAINLAND:
+            area["id"] = REGION
+            for slot in area["datasets"]:
+                if slot["active"]:
+                    slot["active"].update(area_ids=[REGION], owner_area=REGION)
+    migrate(target)
     with connect(target) as conn:
         check_schema(conn)
         restored = inventory(conn, data_root).model_dump(mode="json")
-    if restored != json.loads((data_root / MIRROR).read_text()):
+    if restored != expected:
         raise RuntimeError("Restored inventory differs from the backup. Inspect targets before switching service.")
     print(f"Restore verified. Database {database} and new geographic root are ready for inspection.")

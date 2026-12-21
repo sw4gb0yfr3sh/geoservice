@@ -1,0 +1,9 @@
+id: "europe/ba"
+iso2: "BA"
+geofabrik_id: "bosnia-herzegovina"
+english_name: "Bosnia and Herzegovina"
+native_name: "Bosna i Hercegovina / Босна и Херцеговина"
+default_languages: ["bs", "hr", "sr"]
+admin_levels: {"2": "country", "4": "region", "5": "district", "7": "municipality", "9": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Sarajevo", "lat": 43.86, "lon": 18.42}, {"name": "Banja Luka", "lat": 44.77, "lon": 17.19}]

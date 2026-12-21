@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 import httpx
 from osgeo import gdal
 
+from local_gis.db.crs import metric_srid
+from local_gis.datasets.areas import storage_key
 from local_gis.datasets import glo30
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.contours import contour_layer
@@ -25,7 +27,7 @@ def profile(*parts):
 
 def components(settings):
     with connect(settings) as conn:
-        return {d.component: d for d in inventory(conn, settings.data_root).regions[0].datasets}
+        return {d.component: d for d in inventory(conn, settings.data_root, area=REGION).regions[0].datasets}
 
 
 def build_product(settings, base, mask, component, source, force, **kwargs):
@@ -48,11 +50,11 @@ def import_terrain(settings, component, directory, download, interval, dry_run, 
                    *, local_pbf=None, expected=None):
     with connect(settings) as conn:
         check_schema(conn)
-        region, = inventory(conn, settings.data_root).regions
+        region, = inventory(conn, settings.data_root, area=REGION).regions
         mask = cutline(conn)
         tiles = glo30.select_tiles(conn) if component in ("dem", "all") else []
     root = settings.data_root
-    raw = root / "global" / REGION / "raw/elevation"
+    raw = root / "global" / storage_key(REGION) / "raw/elevation"
     directory = directory or raw
     # Extra space above existing artifacts. Allow for overviews, scratch and vector staging.
     pixels = (int((mask[3] - mask[1]) / 30) + 2) * (int((mask[4] - mask[2]) / 30) + 2)
@@ -68,7 +70,7 @@ def import_terrain(settings, component, directory, download, interval, dry_run, 
     if component == "hillshade":
         extra += pixels * 2
     free = shutil.disk_usage(root).free
-    print(f"EPSG:3763 at 30 m, mainland mask {mask[5] / 1e6:.2f} km². "
+    print(f"EPSG:{metric_srid()} at 30 m, mainland mask {mask[5] / 1e6:.2f} km². "
           f"Estimated additional DATA_ROOT {extra} bytes, free {free} bytes.")
     if free < extra:
         raise PublicationError("Insufficient DATA_ROOT space for terrain. Free space and retry.")

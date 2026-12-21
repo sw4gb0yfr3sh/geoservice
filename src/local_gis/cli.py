@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
+from local_gis.datasets.areas import LEGACY_MAINLAND, canonical_id, storage_key
 from local_gis.datasets.models import REGION, Region
 from local_gis.datasets.region import load_region, validate_region
 from local_gis.datasets.storage import sync_manifest
@@ -67,11 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--new-data-root", required=True, type=Path)
     datasets = groups.add_parser("datasets").add_subparsers(dest="action", required=True)
     datasets.add_parser("list").add_argument("--json", action="store_true")
-    datasets.add_parser("status").add_argument("region", choices=[REGION])
-    datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", choices=[REGION])
+    datasets.add_parser("status").add_argument("region", type=canonical_id)
+    datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", choices=[REGION, LEGACY_MAINLAND])
     datasets.add_parser("sync", help="refresh the manifest from PostGIS")
     importer = datasets.add_parser("import", help="publish OSM, local terrain or both")
-    importer.add_argument("region", choices=[REGION])
+    importer.add_argument("region", choices=[REGION, LEGACY_MAINLAND])
     importer.add_argument("--component", required=True, choices=["osm", "dem", "contours", "hillshade", "all"])
     importer.add_argument("--from-local", type=Path, help="PBF for osm/all, GLO-30 directory for dem")
     importer.add_argument("--sha256", help="expected SHA-256 for a local PBF")
@@ -97,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
                 with connect(settings) as conn:
                     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                     check_schema(conn)
-                    region = inventory(conn, settings.data_root).regions[0]
+                    region = inventory(conn, settings.data_root, area=REGION).regions[0]
                     contours = next(d for d in region.datasets if d.component == "contours")
                     if contours.ready:
                         base = contours.active.layers[0].base_interval_m
@@ -151,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
                 from local_gis.datasets.freshness import check_updates
                 outcome = check_updates(conn, settings, use_cache=False)
                 print("Freshness check:", outcome)
-                display(inventory(conn, settings.data_root).regions[0], detail=True)
+                display(inventory(conn, settings.data_root, area=REGION).regions[0], detail=True)
             elif args.action == "validate":
                 definition, _ = validate_region(conn)
                 print(f"Valid {definition.id} {definition.coverage.version} EPSG:4326")
@@ -162,10 +163,14 @@ def main(argv: list[str] | None = None) -> int:
                 if getattr(args, "json", False):
                     print(catalog.model_dump_json(indent=2))
                 else:
-                    display(catalog.regions[0], detail=args.action == "status")
+                    areas = [r for r in catalog.regions if args.action == "list" or r.id == args.region]
+                    if not areas:
+                        raise RuntimeError("Unknown installed area. Run datasets list.")
+                    for entry in areas:
+                        display(entry, detail=args.action == "status")
         if args.action in ("load", "sync"):
             sync_manifest(settings)
-            print(f"Updated global/{REGION}/manifests/catalog.json")
+            print(f"Updated global/{storage_key(REGION)}/manifests/catalog.json")
     except KeyboardInterrupt:
         print("Interrupted. Check datasets status before retrying.", file=sys.stderr)
         return 130

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from local_gis.datasets.areas import storage_key
 from local_gis.api import create_app
 from local_gis.cli import main
 from local_gis.config import Settings
@@ -55,7 +56,7 @@ def build(conn, revision):
 
 def test_catalog_lifecycle(isolated, capsys):
     client = TestClient(create_app(isolated))
-    path = isolated.data_root / "global" / REGION / "manifests/catalog.json"
+    path = isolated.data_root / "global" / storage_key(REGION) / "manifests/catalog.json"
 
     def snapshot():
         api = client.get("/datasets")
@@ -124,7 +125,7 @@ def test_catalog_lifecycle(isolated, capsys):
 
 
 def test_failed_initial_and_manifest_repair(isolated, monkeypatch):
-    path = isolated.data_root / "global" / REGION / "manifests/catalog.json"
+    path = isolated.data_root / "global" / storage_key(REGION) / "manifests/catalog.json"
     initial = path.read_bytes()
     with pytest.raises(ValueError):
         publish(isolated, "dem", SOURCE, lambda conn, revision: [])

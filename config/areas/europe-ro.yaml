@@ -1,0 +1,9 @@
+id: "europe/ro"
+iso2: "RO"
+geofabrik_id: "romania"
+english_name: "Romania"
+native_name: "România"
+default_languages: ["ro"]
+admin_levels: {"2": "country", "4": "district", "8": "municipality", "9": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "București", "lat": 44.43, "lon": 26.1}, {"name": "Cluj-Napoca", "lat": 46.77, "lon": 23.59}]

@@ -1,0 +1,9 @@
+id: "europe/rs"
+iso2: "RS"
+geofabrik_id: "serbia"
+english_name: "Serbia"
+native_name: "Србија"
+default_languages: ["sr"]
+admin_levels: {"2": "country", "4": "region", "6": "district", "8": "municipality", "9": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Београд", "lat": 44.81, "lon": 20.46}, {"name": "Нови Сад", "lat": 45.26, "lon": 19.84}]

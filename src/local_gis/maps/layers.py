@@ -14,6 +14,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor, QFont
 
+from local_gis.db.crs import metric_srid
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import Areas, Contours, Dot, Fill, Hillshade, Points
 
@@ -82,13 +83,13 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
     contour = isinstance(spec, Contours)
     kind = 1 if isinstance(spec, Points) else 3 if isinstance(spec, Areas) else 2
     geometry = {1: "MultiPoint", 2: "MultiLineString", 3: "MultiPolygon"}[kind]
-    layer = QgsVectorLayer(f"{geometry}?crs=epsg:3763&field=class:string&field=caption:string",
+    layer = QgsVectorLayer(f"{geometry}?crs=epsg:{metric_srid()}&field=class:string&field=caption:string",
                            spec.id if not tier else tier, "memory")
     provider = layer.dataProvider()
-    params = {"box": list(bbox), "tolerance": tolerance, "limit": budget + 1,
+    params = {"srid": metric_srid(), "box": list(bbox), "tolerance": tolerance, "limit": budget + 1,
               "dim": kind, "field": style.label_theme.field}
     # Enlarge query window slightly to keep clipped polygon outlines outside the printed frame.
-    box = sql.SQL("ST_Expand(ST_MakeEnvelope((b)[1],(b)[2],(b)[3],(b)[4],3763),%(tolerance)s*60)")
+    box = sql.SQL("ST_Expand(ST_MakeEnvelope((b)[1],(b)[2],(b)[3],(b)[4],%(srid)s),%(tolerance)s*60)")
     if contour:
         pen = getattr(spec, tier)
         cls, caption = sql.SQL("''"), sql.SQL("elevation_m::text || ' m'")
@@ -117,7 +118,7 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
           ST_CollectionExtract(ST_ClipByBox2D({expr},win::box2d),%(dim)s) AS part
           FROM {table},view_bounds WHERE geom && win AND {condition})
         SELECT category, caption, ST_AsBinary(ST_Multi(ST_SimplifyPreserveTopology(
-               ST_Transform(part,3763),%(tolerance)s))) FROM clipped
+               ST_Transform(part,%(srid)s),%(tolerance)s))) FROM clipped
         WHERE NOT ST_IsEmpty(part) LIMIT %(limit)s
     """).format(box=box, cls=cls, caption=caption, expr=expr,
                                       table=sql.Identifier(*table.split(".")), condition=condition)

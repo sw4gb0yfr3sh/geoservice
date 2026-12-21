@@ -1,0 +1,9 @@
+id: "europe/no"
+iso2: "NO"
+geofabrik_id: "norway"
+english_name: "Norway"
+native_name: "Norge / Noreg"
+default_languages: ["nb", "nn", "no"]
+admin_levels: {"2": "country", "4": "district", "7": "municipality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Oslo", "lat": 59.91, "lon": 10.75}, {"name": "Bergen", "lat": 60.39, "lon": 5.32}]

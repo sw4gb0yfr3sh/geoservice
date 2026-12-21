@@ -1,0 +1,9 @@
+id: "europe/gr"
+iso2: "GR"
+geofabrik_id: "greece"
+english_name: "Greece"
+native_name: "Ελλάδα"
+default_languages: ["el"]
+admin_levels: {"2": "country", "5": "region", "6": "district", "7": "municipality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Αθήνα", "lat": 37.98, "lon": 23.73}, {"name": "Θεσσαλονίκη", "lat": 40.64, "lon": 22.94}]

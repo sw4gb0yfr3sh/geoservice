@@ -1,0 +1,9 @@
+id: "europe/al"
+iso2: "AL"
+geofabrik_id: "albania"
+english_name: "Albania"
+native_name: "Shqipëria"
+default_languages: ["sq"]
+admin_levels: {"2": "country", "4": "district", "7": "municipality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Tiranë", "lat": 41.33, "lon": 19.82}, {"name": "Shkodër", "lat": 42.07, "lon": 19.51}]

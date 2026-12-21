@@ -4,7 +4,10 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-REGION = "europe/portugal/mainland"
+from local_gis.datasets.areas import MAINLAND, AreaId, canonical_id
+
+# Default owner for the existing PT-only acquisition tools.
+REGION = MAINLAND
 Component = Literal["osm", "dem", "contours", "hillshade"]
 Freshness = Literal["not_checked", "unknown", "current", "newer_available"]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -25,16 +28,23 @@ class Coverage(Model):
     license: Text
     license_url: Annotated[Text, Field(pattern=r"^https://[^/@ ]+/[^ ]+$")]
     attribution: Text
-    file: Literal["portugal-mainland.geojson"]
+    file: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+\.geojson$")] | None = None
     sha256: Digest
     srid: Literal[4326]
 
 
 class Definition(Model):
-    id: Literal[REGION]
+    id: AreaId
     name: Text
-    country_code: Literal["PT"]
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
     coverage: Coverage
+
+
+    @model_validator(mode="after")
+    def area_identity(self):
+        if canonical_id(self.id).split("/")[1].upper() != self.country_code:
+            raise ValueError("Area ID and country code disagree.")
+        return self
 
 
 class Source(Model):
@@ -80,7 +90,7 @@ class Layer(Model):
     name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
     table: Annotated[str, Field(pattern=r"^([a-z][a-z0-9_]{0,62}\.)?[a-z][a-z0-9_]{0,62}$")] | None = None
     file: RelativeFile | None = None
-    srid: Literal[4326, 3763]
+    srid: Annotated[int, Field(gt=0, le=998999)]
     records: Count | None = None
     size_bytes: Count | None = None
     warnings: list[Text] = Field(default_factory=list)
@@ -100,6 +110,8 @@ class Layer(Model):
 
 
 class Revision(Model):
+    area_ids: list[AreaId]
+    owner_area: AreaId
     revision_id: int
     imported_at: datetime
     source: Source

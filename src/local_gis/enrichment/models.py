@@ -4,7 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from local_gis.datasets.models import REGION
 from local_gis.datasets.raster import Elevation
 
 
@@ -12,9 +11,9 @@ class PointQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
-    region: str = Field(default=REGION, max_length=80)
+    region: str | None = Field(default=None, max_length=80, description="Installed area ID or legacy mainland alias. Omit for point-in-coverage selection.")
     radius_m: float = Field(default=500, ge=0, le=5000)
-    lang: str = Field(default="pt", pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")
+    lang: str | None = Field(default=None, description="Defaults to the selected area’s preferred language.", pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")
 
 
 class Feature(BaseModel):
@@ -73,9 +72,10 @@ WarningCode = Literal["outside_coverage", "overlapping_admin", "missing_municipa
 
 
 class PointResult(BaseModel):
-    region: str
+    raw_admin_levels: list[Area] = Field(default_factory=list, description="Selected source area at each covering OSM level.")
+    region: str | None
     coverage: Literal["inside", "outside"]
-    coverage_version: str
+    coverage_version: str | None
     osm_revision: int | None
     hierarchy: Hierarchy
     nearby: list[Candidate]

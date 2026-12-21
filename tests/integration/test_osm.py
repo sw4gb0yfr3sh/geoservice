@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from local_gis.datasets.areas import storage_key
 from local_gis.api import create_app
 from local_gis.cli import main
 from local_gis.datasets import osm, osm_source
@@ -32,7 +33,7 @@ def fixture(root, xml=XML):
 def test_osm(isolated, capsys, monkeypatch):
     root = isolated.data_root
     pbf = fixture(root)
-    base = root / "global" / REGION
+    base = root / "global" / storage_key(REGION)
     args = [*COMMAND, str(pbf)]
     manifest = base / "manifests/catalog.json"
     client = TestClient(create_app(isolated))
@@ -147,7 +148,7 @@ def test_invalid_local_pbf(isolated):
     path.write_bytes(b"not an OSM file")
     assert main([*COMMAND, str(path)]) == 1
     assert main([*COMMAND, str(path), "--sha256", "0" * 64]) == 1
-    assert not list((isolated.data_root / "global" / REGION / "raw/osm").iterdir())
+    assert not list((isolated.data_root / "global" / storage_key(REGION) / "raw/osm").iterdir())
     assert not TestClient(create_app(isolated)).get("/health").json()["ready"]
     with connect(isolated) as conn:
         assert conn.execute("SELECT to_regclass('osm.admin')").fetchone() == (None,)

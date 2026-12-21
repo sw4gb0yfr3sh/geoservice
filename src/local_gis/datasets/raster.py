@@ -9,6 +9,8 @@ from typing import Literal
 import numpy as np
 from osgeo import gdal, osr
 
+from local_gis.db.crs import metric_srid
+from local_gis.datasets.areas import storage_key
 from local_gis.datasets.glo30 import STEP, digest
 from local_gis.datasets.models import REGION, Dataset, Layer, Raster
 from local_gis.datasets.publication import PublicationError
@@ -56,8 +58,8 @@ def validate_tile(path, tile):
 def cutline(conn):
     return conn.execute("""
         SELECT ST_AsText(g), ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g), ST_Area(g)
-        FROM (SELECT ST_Transform(coverage,3763) g FROM regions WHERE region_id=%s) mask
-    """, (REGION,)).fetchone()
+        FROM (SELECT ST_Transform(coverage,%s) g FROM regions WHERE region_id=%s) mask
+    """, (metric_srid(), REGION,)).fetchone()
 
 
 def warp(output, raw, tiles, mask):
@@ -70,8 +72,8 @@ def warp(output, raw, tiles, mask):
     with gdal.BuildVRT("", paths, strict=True, VRTNodata=NODATA) as mosaic:
         with gdal.Warp(
             str(output), mosaic, format="GTiff", creationOptions=OPTIONS + ["PREDICTOR=3"],
-            dstSRS="EPSG:3763", xRes=30, yRes=30, targetAlignedPixels=True,
-            outputBounds=mask[1:5], cutlineWKT=mask[0], cutlineSRS="EPSG:3763",
+            dstSRS=f"EPSG:{metric_srid()}", xRes=30, yRes=30, targetAlignedPixels=True,
+            outputBounds=mask[1:5], cutlineWKT=mask[0], cutlineSRS=f"EPSG:{metric_srid()}",
             resampleAlg="bilinear", errorThreshold=0, overviewLevel="NONE",
             dstNodata=NODATA, outputType=gdal.GDT_Float32, warpMemoryLimit=128,
         ) as ds:
@@ -98,7 +100,7 @@ def raster_layer(base, work, revision, component, mask, *, raw=None, tiles=None,
                 width, height = ds.RasterXSize, ds.RasterYSize
                 x, dx, _, y, _, dy = ds.GetGeoTransform()
                 nodata = band.GetNoDataValue()
-                if (ds.GetSpatialRef().GetAuthorityCode(None) != "3763" or (dx, dy) != (30, -30)
+                if (ds.GetSpatialRef().GetAuthorityCode(None) != str(metric_srid()) or (dx, dy) != (30, -30)
                         or nodata != (0 if shade else NODATA) or band.GetOverviewCount() != len(factors)
                         or band.GetBlockSize() != [256, 256]
                         or ds.GetMetadataItem("COMPRESSION", "IMAGE_STRUCTURE") != "DEFLATE"):
@@ -122,7 +124,7 @@ def raster_layer(base, work, revision, component, mask, *, raw=None, tiles=None,
         os.fsync(stream.fileno())
     # Hard link with no clobber, even if a restored DB reuses a revision number.
     (base / relative).hardlink_to(output)
-    return [Layer(name=component, file=relative, srid=3763, resolution_m=30,
+    return [Layer(name=component, file=relative, srid=metric_srid(), resolution_m=30,
                   size_bytes=output.stat().st_size, raster=info, processing=LIGHT if shade else WARP,
                   vertical_reference=None if shade else VERTICAL)]
 
@@ -148,13 +150,13 @@ def sample_elevation(root: Path, dem: Dataset, *, lat: float, lon: float) -> Ele
     source = dem.active.source.provider
     if not dem.ready:
         return Elevation("unavailable", revision, source=source)
-    path = root / "global" / REGION / dem.active.layers[0].file
+    path = root / "global" / storage_key(dem.active.owner_area) / dem.active.layers[0].file
     with gdal.ExceptionMgr(), osr.ExceptionMgr(), gdal.config_options(LOCAL):
         try:
             with gdal.OpenEx(str(path), gdal.OF_RASTER, allowed_drivers=["GTiff"]) as ds:
                 src = wgs84()
                 dst = ds.GetSpatialRef()
-                if not dst or dst.GetAuthorityCode(None) != "3763" or ds.RasterCount != 1:
+                if not dst or dst.GetAuthorityCode(None) != str(metric_srid()) or ds.RasterCount != 1:
                     return Elevation("unavailable", revision, source=source)
                 dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
                 x, y, _ = osr.CoordinateTransformation(src, dst).TransformPoint(lon, lat)

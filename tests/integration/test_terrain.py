@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from osgeo import gdal, osr
 
+from local_gis.datasets.areas import storage_key
 from local_gis.api import create_app
 from local_gis.cli import main
 from local_gis.datasets import glo30, terrain
@@ -111,7 +112,7 @@ def assert_queryable(settings):
 def test_manual_all_and_refresh(isolated, monkeypatch):
     root = isolated.data_root
     local = root / "tiles"
-    base = root / "global" / REGION
+    base = root / "global" / storage_key(REGION)
     synthetic(local, monkeypatch)
     pbf = root / "test.osm.pbf"
     xml = Path(__file__).parents[1] / "fixtures/mainland.osm.xml"
@@ -206,7 +207,7 @@ def test_failed_raster(isolated, monkeypatch, defect):
 
 
 def test_plan_and_missing(isolated, capsys, monkeypatch):
-    base = isolated.data_root / "global" / REGION
+    base = isolated.data_root / "global" / storage_key(REGION)
     assert main(COMMAND + ["dem", "--dry-run"]) == 0
     output = capsys.readouterr().out
     assert "19 tiles, 649419096 bytes" in output and "free" in output

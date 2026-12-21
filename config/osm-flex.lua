@@ -33,19 +33,27 @@ local function emit(layer, class, tags, geom)
                          tags=tags, geom=geom}
 end
 
+local function has_name(tags)
+    if tags.name then return true end
+    for key in pairs(tags) do
+        if key:match('^name:') then return true end
+    end
+    return false
+end
+
 local function named(tags, geom)
     if tags.place then emit('places', tags.place, tags, geom) end
     local kind = tags.amenity or tags.tourism or tags.historic or tags.natural
         or tags.shop or tags.leisure or tags.man_made or tags.waterway
         or tags.aeroway or tags.railway or tags.office or tags.craft
-    if kind and (tags.name or tags['name:pt'] or tags['name:en']) then
+    if kind and has_name(tags) then
         emit('pois', kind, tags, geom)
     end
 end
 
 function osm2pgsql.process_node(object)
     local t = object.tags
-    if t.place or t.name or t['name:pt'] or t['name:en'] then
+    if t.place or has_name(t) then
         named(t, object:as_point())
     end
 end
@@ -58,7 +66,7 @@ local function is_water_area(t)
 end
 
 local function area(t, geom)
-    -- Preserve the source level. In Portugal level 7 commonly denotes município.
+    -- The point lookup interprets the original level using the selected country policy.
     if t.boundary == 'administrative' and t.admin_level then
         emit('admin', 'administrative', t, geom)
     end

@@ -3,6 +3,7 @@
 from osgeo import gdal, ogr
 from psycopg import sql
 
+from local_gis.db.crs import metric_srid
 from local_gis.datasets.models import Layer
 from local_gis.datasets.publication import PublicationError
 from local_gis.datasets.raster import LOCAL, NODATA, VERTICAL
@@ -11,7 +12,7 @@ from local_gis.datasets.raster import LOCAL, NODATA, VERTICAL
 def generate(dem, target, interval):
     with gdal.Open(str(dem)) as ds, ogr.GetDriverByName("GPKG").CreateDataSource(str(target)) as out:
         band = ds.GetRasterBand(1)
-        if band.GetNoDataValue() != NODATA or ds.GetSpatialRef().GetAuthorityCode(None) != "3763":
+        if band.GetNoDataValue() != NODATA or ds.GetSpatialRef().GetAuthorityCode(None) != str(metric_srid()):
             raise PublicationError("Reimport the DEM to restore the expected grid and nodata.")
         layer = out.CreateLayer("lines", ds.GetSpatialRef(), ogr.wkbLineString,
                                 options=["SPATIAL_INDEX=NO"])
@@ -33,10 +34,10 @@ def contour_layer(conn, revision, work, dem, parent, interval):
         CREATE TABLE {} (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             elevation_m integer NOT NULL,
-            geom geometry(LineString,3763) NOT NULL
+            geom geometry(LineString,{}) NOT NULL
                 CHECK (NOT ST_IsEmpty(geom) AND ST_IsValid(geom) AND ST_Length(geom)>0)
         )
-    """).format(table))
+    """).format(table, sql.Literal(metric_srid())))
     with gdal.ExceptionMgr(), ogr.ExceptionMgr(), gdal.config_options(LOCAL):
         try:
             generate(dem, target, interval)
@@ -68,5 +69,5 @@ def contour_layer(conn, revision, work, dem, parent, interval):
     """).format(table, sql.Literal(parent)))
     size, = conn.execute("SELECT pg_total_relation_size(%s)", (f"terrain.{name}",)).fetchone()
     return [Layer(name="contours", table=f"terrain.{name}", records=count, size_bytes=size,
-                  srid=3763, base_interval_m=interval, vertical_reference=VERTICAL,
+                  srid=metric_srid(), base_interval_m=interval, vertical_reference=VERTICAL,
                   processing="GDAL ContourGenerate, zero offset, masked nodata")]

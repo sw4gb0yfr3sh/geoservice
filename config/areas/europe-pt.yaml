@@ -1,0 +1,9 @@
+id: "europe/pt"
+iso2: "PT"
+geofabrik_id: "portugal"
+english_name: "Portugal"
+native_name: "Portugal"
+default_languages: ["pt"]
+admin_levels: {"2": "country", "4": "region", "6": "district", "7": "municipality", "8": "parish"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Lisboa", "lat": 38.72, "lon": -9.14}, {"name": "Porto", "lat": 41.15, "lon": -8.61}, {"name": "Faro", "lat": 37.02, "lon": -7.93}]

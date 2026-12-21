@@ -1,0 +1,9 @@
+id: "europe/cz"
+iso2: "CZ"
+geofabrik_id: "czech-republic"
+english_name: "Czechia"
+native_name: "Česko"
+default_languages: ["cs"]
+admin_levels: {"2": "country", "4": "region", "5": "district", "8": "municipality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Praha", "lat": 50.08, "lon": 14.43}, {"name": "Brno", "lat": 49.2, "lon": 16.61}]

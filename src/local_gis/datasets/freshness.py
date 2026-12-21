@@ -59,7 +59,7 @@ def check_updates(conn, settings, *, use_cache):
     """Call after checking the schema. Concurrent callers immediately get the last committed result."""
     if not conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (CHECK_LOCK,)).fetchone()[0]:
         return "in_progress"
-    region, = inventory(conn, settings.data_root).regions
+    region, = inventory(conn, settings.data_root, area=REGION).regions
     cutoff = datetime.now(UTC) - timedelta(seconds=settings.freshness_ttl_seconds)
     if use_cache and all(d.checked_at and d.checked_at > cutoff for d in region.datasets):
         return "cached"
@@ -72,7 +72,7 @@ def check_updates(conn, settings, *, use_cache):
     # matching publication order. A concurrent promotion resets its own cache after us.
     conn.execute("""SELECT component FROM datasets WHERE region_id=%s
                     ORDER BY CASE WHEN component='dem' THEN 0 ELSE 1 END,component FOR UPDATE""", (REGION,))
-    region, = inventory(conn, settings.data_root).regions
+    region, = inventory(conn, settings.data_root, area=REGION).regions
     items = {d.component: d for d in region.datasets}
     results = {"dem": "unknown", "osm": osm_result(items["osm"].active.source, remote)
                if items["osm"].active else "unknown"}

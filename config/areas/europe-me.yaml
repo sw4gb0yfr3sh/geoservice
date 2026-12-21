@@ -1,0 +1,9 @@
+id: "europe/me"
+iso2: "ME"
+geofabrik_id: "montenegro"
+english_name: "Montenegro"
+native_name: "Crna Gora / Црна Гора"
+default_languages: ["cnr", "sr"]
+admin_levels: {"2": "country", "6": "municipality", "8": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Podgorica", "lat": 42.44, "lon": 19.26}, {"name": "Nikšić", "lat": 42.77, "lon": 18.95}]

@@ -1,5 +1,73 @@
 # Implementation status
 
+## Prompt 11 · Region model
+
+### Portugal-specific assumption audit (V1 baseline)
+
+Searched `src config migrations styles tests geoservice.py` for `portugal|mainland|3763|name:pt|\bPT\b` case-insensitively. Line numbers refer to commit `b83f198`. The launcher reads area IDs from the catalog and has no literal match. Historical SQL has no literal matches; migration 002 already keys regions and datasets by region but assigns each revision to one owner.
+
+| File and matching lines | Disposition |
+| --- | --- |
+| `config/osm-flex.lua` (41, 48, 61) | Accept any localized source name on future imports. Preserve original administrative levels. |
+| `config/regions/portugal-mainland.geojson` (1) | Preserve the checksummed CAOP subarea and its provenance. |
+| `config/regions/portugal-mainland.yaml` (1, 2, 3, 7, 12) | Preserve the checksummed CAOP subarea and its provenance. |
+| `src/local_gis/api/__init__.py` (161, 169, 174) | Use catalogued coverage, per-area defaults and source admin semantics. |
+| `src/local_gis/api/maps.py` (113) | Centralize projected CRS. Keep renderer mainland-scoped through prompt 11; generalize map coverage and language in prompt 14. |
+| `src/local_gis/cli.py` (85) | Separate area identifiers, legacy provider/storage paths and per-area catalog semantics. |
+| `src/local_gis/datasets/contours.py` (14, 36, 71) | Centralize metric CRS, preserve existing PT products. Multi-area terrain ingestion is deferred. |
+| `src/local_gis/datasets/glo30.py` (67) | Scope existing import to mainland. Replace provider selection in the subsequent importer prompts. |
+| `src/local_gis/datasets/models.py` (7, 28, 36, 83) | Separate area identifiers, legacy provider/storage paths and per-area catalog semantics. |
+| `src/local_gis/datasets/osm.py` (67) | Separate area identifiers, legacy provider/storage paths and per-area catalog semantics. |
+| `src/local_gis/datasets/osm_layers.py` (74, 91) | Use configured validation places and the shared projection policy; retain V1 importer scope. |
+| `src/local_gis/datasets/osm_source.py` (18, 19, 46, 67, 81, 84) | Scope existing import to mainland. Replace provider selection in the subsequent importer prompts. |
+| `src/local_gis/datasets/raster.py` (20, 59, 73, 74, 101, 125, 157) | Centralize metric CRS, preserve existing PT products. Multi-area terrain ingestion is deferred. |
+| `src/local_gis/datasets/region.py` (1, 19, 36, 43) | Separate area identifiers, legacy provider/storage paths and per-area catalog semantics. |
+| `src/local_gis/datasets/terrain.py` (71) | Centralize metric CRS, preserve existing PT products. Multi-area terrain ingestion is deferred. |
+| `src/local_gis/enrichment/models.py` (17) | Use catalogued coverage, per-area defaults and source admin semantics. |
+| `src/local_gis/enrichment/point.py` (35, 43, 50, 115) | Use catalogued coverage, per-area defaults and source admin semantics. |
+| `src/local_gis/enrichment/track.py` (33) | Use catalogued coverage, per-area defaults and source admin semantics. |
+| `src/local_gis/maps/layers.py` (30, 85, 91, 120) | Centralize projected CRS. Keep renderer mainland-scoped through prompt 11; generalize map coverage and language in prompt 14. |
+| `src/local_gis/maps/page.py` (22, 246, 250, 252) | Mainland extent limit belongs to prompt 14. The other hits are a painter point variable, independent of country. |
+| `src/local_gis/maps/schema.py` (108) | Retain V1 preset/tag compatibility. Extend renderer label selection and styles in prompt 14. |
+| `src/local_gis/maps/worker.py` (47, 60, 66, 69) | Centralize projected CRS. Keep renderer mainland-scoped through prompt 11; generalize map coverage and language in prompt 14. |
+| `styles/minimalist.yaml` (19, 23, 35, 39, 40) | Retain V1 preset/tag compatibility. Extend renderer label selection and styles in prompt 14. |
+| `styles/monochrome.yaml` (19, 23, 35, 39, 40) | Retain V1 preset/tag compatibility. Extend renderer label selection and styles in prompt 14. |
+| `styles/street.yaml` (19, 23, 35, 39, 40) | Retain V1 preset/tag compatibility. Extend renderer label selection and styles in prompt 14. |
+| `styles/topographic.yaml` (19, 23, 35, 39, 40) | Retain V1 preset/tag compatibility. Extend renderer label selection and styles in prompt 14. |
+| `tests/acceptance/check_service.py` (17, 19, 26, 30, 52, 59, 63, 66, 95, 121, 132, 134, 140, 141, 146) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/check_map_symbols.py` (23) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_maps.py` (46, 89, 120, 130, 134, 135) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_operations.py` (29, 70, 90) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_osm.py` (21, 160) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_reverse.py` (43, 59, 80, 88) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_terrain.py` (38, 81, 98, 99, 117) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/integration/test_track.py` (36) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/smoke.sh` (28) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/unit/test_catalog.py` (47, 49) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/unit/test_launcher.py` (16) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+| `tests/unit/test_osm_source.py` (14, 23, 104, 109) | Keep as PT compatibility and fixture coverage; extend with adjacent areas. |
+
+Indirect dependencies also needed review. The V1 publisher and CLI assumed one region; the catalog, health and point reader used the first region. Freshness, storage, backup, the terrain planner and map worker implicitly treated that region as both area and file owner. The pinned GLO-30 manifest contains 19 mainland tiles even though the file has no literal ID. The V1 OSM importer still selects a fixed extraction window and provider. Those inputs stay PT-only until their importer prompts. The optional online check still checks only the existing mainland provider.
+
+### Decisions and verification
+
+- Preserved the open V1 launcher at `4ffe92e` after 36 launcher tests passed in the cached GIS image with networking disabled. Committed the supplied V2 requirements separately at `b83f198`.
+- Verified the 14 country IDs against Geofabrik’s geometry-free feature index and checked each administrative mapping against the OSM wiki table (page revision 3109234, transcluded table revision 3125069). Each country config cites that table. The `xk` assignment is explicit for the provider's Kosovo extract, which omits ISO metadata. The extraction outlines can extend outside an area's supported coverage. See [source index](https://download.geofabrik.de/index-v1-nogeom.json), [provider description](https://download.geofabrik.de/technical.html) and [OSM table revision](https://wiki.openstreetmap.org/w/index.php?oldid=3125069).
+- Registered coverage and country policy are independent. Migration 005 upgrades the existing catalog in place, associates each existing revision with its canonical area and supports one shared revision across registered areas. The V1 raster tree, source files, stable SQL views and revision IDs survive the migration. Publication keeps previous ready versions through failures. The new `revision_coverage` view exposes the union. One function supplies the existing mainland metric SRID. [Architecture](architecture.md#installed-areas-and-shared-revisions)
+- The five routes remain. API 0.3.0 adds raw administrative levels, revision membership and per-area readiness. An explicit V1 region still selects the mainland mask. Point and batch lookup resolve area and language within a single snapshot. The import CLI and map renderer continue to serve mainland Portugal. Working data for the other 13 countries has not been acquired or validated. Shipped definitions and known locations alone establish no geographic readiness. [Point lookup and borders](api.md#get-reverse-geocode) · [Client handoff](../geoservice_handoff_API_guide.md)
+- To repeat the isolated suite from WSL, run `bash tests/acceptance/fixture.sh`. The migration-specific tests run with `python -m pytest -q tests/integration/test_areas.py tests/unit/test_areas.py` inside the test GIS container. They include a V1-schema PostgreSQL template copy, disjoint and shared-edge lookups across two invented countries, language fallback, preservation of Greek names, generic raw levels, shared publication, coverage union and failed refresh.
+
+### Observed migration results · 2026-12-22
+
+| Target | Before | After |
+| --- | --- | --- |
+| Offline V1 → V2 Compose drill | Built `4ffe92e` with the original four migrations, imported a fictional town, two synthetic TIFFs, contours and hillshade, then created a V1 backup. | Switched the GIS image on the same disposable database and mount. All four ready revisions (1, 2, 3, 4), source hashes, relative storage and both reference lookups matched. Restored the original V1 bundle into a second fresh database and directory and verified its migrated inventory. |
+| Automated suite | The 178 previous tests passed on an isolated fresh installation. The same fixture produced the 12 style/format combinations before and after restart. | Final full suite on the upgraded test installation: **193 passed, zero skipped, in 80.68 s**. This includes the fresh V1 template-copy upgrade and adjacent-country regression tests. |
+| Existing operator Compose project | Schema `004_terrain.sql`, area `europe/portugal/mainland`, four ready components. Local reference lookups returned Lisboa **69.55310821533203 m** and Porto **92.98050689697266 m**. Publication, backup and freshness locks were idle. | Recreated GIS with `docker compose up -d --no-build --wait --wait-timeout 120 gis`. The database container and volume stayed in place. Schema `005_areas.sql`, area `europe/pt/mainland`. OSM **1**, DEM **2**, contours **3**, hillshade **4** remained ready with the same source hashes. Existing hierarchy, nearby features, warnings, metadata, heights and provenance for both points matched the before snapshot. |
+| Live API | Captured both V1 lookups using the legacy alias. | Automatic selection, canonical ID and legacy alias gave identical responses for both cities. OpenAPI reported 0.3.0 with five operations. `bash tests/smoke.sh` passed and health reported zero degraded components. No geography was downloaded or reimported. |
+
+From WSL, inspect the upgraded service with `docker compose exec -T gis python -m local_gis.cli datasets status europe/pt/mainland` and `curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=38.72&lon=-9.14'`. The stored raster paths continue to use `global/europe/portugal/mainland/`. The live probes cover two cities. Real non-Portuguese boundaries, names, imports, map projections and terrain remain for later prompts and operator acceptance.
+
 ## Windows launcher · 2026-12-21
 
 [`geoservice.py`](../geoservice.py) is a standard-library menu around Docker Compose and the existing CLI. It adds no backend logic, import or restore entry, or automatic start. `compose.yaml` is unchanged. The image now also copies `geoservice.py`, and pytest adds the checkout root to its path, so the container suite covers the launcher.

@@ -3,14 +3,12 @@
 import psycopg
 from psycopg import sql
 
+from local_gis.datasets.areas import configured
+from local_gis.db.crs import metric_srid
 from local_gis.datasets.models import REGION, Layer
 from local_gis.datasets.publication import PublicationError
 
 LAYERS = ("admin", "places", "pois", "roads", "buildings", "water", "landcover")
-# A point in each city and a nearby city label, checked independently.
-PROBES = (("Lisboa", -9.14, 38.72), ("Porto", -8.61, 41.15), ("Faro", -7.93, 37.02))
-
-
 def validate_layer(conn: psycopg.Connection, schema: str, name: str) -> Layer:
     table = sql.Identifier(schema, name)
     reference = f"{schema}.{name}"
@@ -71,24 +69,26 @@ def promote(conn: psycopg.Connection, staging: str, revision: int) -> list[Layer
         sql.Identifier(staging), sql.Identifier(schema)))
     conn.execute("""
         CREATE TEMP TABLE context_mask ON COMMIT DROP AS
-        SELECT ST_Subdivide(ST_Transform(ST_Buffer(ST_Transform(coverage,3763),2000),4326),128) geom
+        SELECT ST_Subdivide(ST_Transform(ST_Buffer(ST_Transform(coverage,%s),2000),4326),128) geom
         FROM regions WHERE region_id=%s
-    """, (REGION,))
+    """, (metric_srid(), REGION,))
     conn.execute("CREATE INDEX ON context_mask USING gist(geom)")
     conn.execute("ANALYZE context_mask")
     layers = [validate_layer(conn, schema, name) for name in LAYERS]
-    for city, lon, lat in PROBES:
+    policy = configured()[REGION.rsplit("/", 1)[0]]
+    level = next(k for k, v in policy.admin_levels.items() if v == "municipality")
+    for probe in policy.sample_places:
         passed, = conn.execute(sql.SQL("""
             WITH probe AS (SELECT ST_Point(%s,%s,4326) p)
             SELECT EXISTS (SELECT FROM {} a, probe
-                WHERE a.osm_type='R' AND a.admin_level='7' AND a.name IS NOT NULL
+                WHERE a.osm_type='R' AND a.admin_level=%s AND a.name IS NOT NULL
                   AND ST_Covers(a.geom,p))
               AND EXISTS (SELECT FROM {} l, probe WHERE l.name=%s
                   AND l.class IN ('city','town') AND ST_DWithin(l.geom::geography,p::geography,10000))
         """).format(sql.Identifier(schema, "admin"), sql.Identifier(schema, "places")),
-            (lon, lat, city)).fetchone()
+            (probe.lon, probe.lat, level, probe.name)).fetchone()
         if not passed:
-            raise PublicationError(f"Missing {city} place or municipality relation. Check mainland coverage.")
+            raise PublicationError(f"Missing {probe.name} place or municipality relation. Check mainland coverage.")
     # Switch all consumers and the catalog pointer together. Keep the prior schema intact.
     for name in LAYERS:
         conn.execute(sql.SQL("CREATE OR REPLACE VIEW {} AS SELECT * FROM {}").format(

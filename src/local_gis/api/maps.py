@@ -13,6 +13,7 @@ from fastapi import Request, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from local_gis.db.crs import metric_srid
 from local_gis.api.uploads import read_upload
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import ExtentPadding, PageDpi, PagePixels, Preset
@@ -110,7 +111,7 @@ def register_maps(app, settings, error_model):
                 output = await run_in_threadpool((root / "map").read_bytes)
             return Response(output, media_type=MIME[opts.format], headers={
                 "Content-Disposition": f'attachment; filename="route-{style.id}.{opts.format}"',
-                "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": "EPSG:3763",
+                "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": f"EPSG:{metric_srid()}",
                 "X-Map-Frame": ",".join(map(str, result["frame"])),
                 "X-Map-Bbox": ",".join(f"{n:.3f}" for n in result["bbox"]),
                 "X-Map-Sources": json.dumps(result["sources"], separators=(",", ":")),

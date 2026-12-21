@@ -1,0 +1,9 @@
+id: "europe/hr"
+iso2: "HR"
+geofabrik_id: "croatia"
+english_name: "Croatia"
+native_name: "Hrvatska"
+default_languages: ["hr"]
+admin_levels: {"2": "country", "4": "district", "7": "municipality", "8": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Zagreb", "lat": 45.81, "lon": 15.98}, {"name": "Split", "lat": 43.51, "lon": 16.44}]

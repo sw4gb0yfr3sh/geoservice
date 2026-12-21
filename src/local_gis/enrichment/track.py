@@ -30,7 +30,7 @@ class TrackOptions(BaseModel):
     camera_timezone: str | None = Field(default=None, min_length=1, max_length=128)
     clock_offset_seconds: float = Field(default=0, ge=-86400, le=86400)
     max_gap_seconds: float = Field(default=30, gt=0, le=3600)
-    lang: str = Field(default="pt", pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")
+    lang: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")
     radius_m: float = Field(default=500, ge=0, le=5000)
 
     @field_validator("camera_timezone")

@@ -1,0 +1,9 @@
+id: "europe/mk"
+iso2: "MK"
+geofabrik_id: "macedonia"
+english_name: "North Macedonia"
+native_name: "Северна Македонија"
+default_languages: ["mk", "sq"]
+admin_levels: {"2": "country", "7": "municipality", "8": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "Скопје", "lat": 42.0, "lon": 21.43}, {"name": "Битола", "lat": 41.03, "lon": 21.34}]

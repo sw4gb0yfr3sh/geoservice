@@ -11,7 +11,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
 from local_gis.api.maps import register_maps
@@ -19,7 +19,7 @@ from local_gis.api.track import register_track
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.freshness import check_updates as refresh_sources
-from local_gis.datasets.models import Component, ComponentStatus, Inventory
+from local_gis.datasets.models import REGION, Component, ComponentStatus, Inventory
 from local_gis.db import SchemaError, check_schema, connect
 
 from local_gis.enrichment.models import GPS, Hierarchy, Location, PointQuery, PointResult, Suggestions
@@ -38,6 +38,7 @@ class Health(BaseModel):
     ready: bool
     reason: Literal["no_geographic_data", "osm_unavailable"] | None
     region: str
+    area_readiness: dict[str, bool] = Field(description="Basic OSM readiness by installed canonical area ID.")
     components: list[ComponentStatus]
     degraded: list[Component]
 
@@ -55,7 +56,7 @@ class Unavailable(Error):
 
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="Local GIS", version="0.2.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Local GIS", version="0.3.0", docs_url=None, redoc_url=None)
     app.mount("/assets", StaticFiles(directory=ASSETS, check_dir=False), name="assets")
 
     @app.get("/docs", include_in_schema=False)
@@ -127,7 +128,7 @@ def create_app(settings: Settings) -> FastAPI:
         if isinstance(result, JSONResponse):
             return result
         revision, version, catalog = result
-        region = catalog.regions[0]
+        region = next(r for r in catalog.regions if r.id == REGION)
         available = {d.component for d in region.datasets if d.ready}
         ready = "osm" in available
         reason = None
@@ -135,6 +136,7 @@ def create_app(settings: Settings) -> FastAPI:
             reason = "osm_unavailable" if available else "no_geographic_data"
         return Health(
             schema_version=revision, postgis_version=version, region=region.id,
+            area_readiness={r.id: any(d.component == "osm" and d.ready for d in r.datasets) for r in catalog.regions},
             ready=ready, reason=reason, components=region.datasets,
             degraded=[d.component for d in region.datasets if not d.ready or d.state != "ready"],
         )
@@ -158,7 +160,7 @@ def create_app(settings: Settings) -> FastAPI:
         return JSONResponse(Error(code="invalid_input", message=message).model_dump(), status_code=422)
 
     outside_example = PointResult(
-        region="europe/portugal/mainland", coverage="outside", coverage_version="CAOP2025-50m-v1",
+        region=REGION, coverage="outside", coverage_version="CAOP2025-50m-v1",
         osm_revision=None, hierarchy=Hierarchy(), nearby=[], elevation=None,
         metadata=Suggestions(gps=GPS(latitude=32.65, longitude=-16.91),
                              location=Location(), keyword_candidates=[]),
@@ -171,7 +173,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/reverse-geocode", responses=point_responses)
     def reverse_geocode(query: Annotated[PointQuery, Query()]) -> PointResult:
-        """Look up a WGS84 point within the mainland mask using local published data."""
+        """Resolve a WGS84 point against installed coverage, then use that area’s language and admin policy."""
         return enrich_coordinate(settings, query)
 
     @app.exception_handler(LookupFailure)

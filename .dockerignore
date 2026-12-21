@@ -14,3 +14,4 @@
 !tests/fixtures/timestamp-track.xml
 !styles/*.yaml
 !tests/fixtures/map-track.xml
+!config/areas/*.yaml

@@ -1,0 +1,9 @@
+id: "europe/bg"
+iso2: "BG"
+geofabrik_id: "bulgaria"
+english_name: "Bulgaria"
+native_name: "България"
+default_languages: ["bg"]
+admin_levels: {"2": "country", "4": "region", "5": "municipality", "8": "locality"}
+admin_source: "https://wiki.openstreetmap.org/w/index.php?oldid=3125069"
+sample_places: [{"name": "София", "lat": 42.7, "lon": 23.32}, {"name": "Пловдив", "lat": 42.14, "lon": 24.75}]
