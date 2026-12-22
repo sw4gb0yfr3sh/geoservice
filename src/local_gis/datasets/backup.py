@@ -46,6 +46,8 @@ def backup(settings, destination):
     with connect(settings) as conn:
         check_schema(conn)
         # Hold membership stable while enumerating locks and collecting revision dependencies.
+        if not conn.execute("SELECT pg_try_advisory_xact_lock(71342106)").fetchone()[0]:
+            raise RuntimeError("An OSM selection import is running. Retry after publication.")
         conn.execute("LOCK TABLE regions IN SHARE MODE")
         for (area,) in conn.execute("SELECT region_id FROM regions ORDER BY region_id"):
             for group in ("osm", "terrain"):
@@ -61,8 +63,19 @@ def backup(settings, destination):
         ):
             base = Path("global") / storage_key(area)
             src = Source.model_validate(source)
-            for name in src.files:
-                files[base / name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
+            if component == "osm" and src.provider == "Geofabrik selection":
+                manifest = data / base / src.files[0]
+                if digest(manifest) != src.sha256:
+                    raise RuntimeError("Selection input manifest checksum mismatch.")
+                inputs = json.loads(manifest.read_bytes())["extracts"]
+                expected = {name: checksum for item in inputs.values() for name,checksum in item["files"].items()}
+                if set(expected) != set(src.files[1:]):
+                    raise RuntimeError("Selection dependency list differs from the catalog.")
+                files[base / src.files[0]] = src.sha256
+                files.update({Path(name): checksum for name,checksum in expected.items()})
+            else:
+                for name in src.files:
+                    files[base / name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
             for record in layers:
                 layer = Layer.model_validate(record)
                 if layer.file:
@@ -114,6 +127,8 @@ def restore(settings, bundle, database, data_root):
         for name, checksum in hashes.items():
             path = bundle / name
             if name not in ("database.dump", str(MIRROR)) and not re.fullmatch(
+                r"sources/osm/[a-z0-9-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", name
+            ) and not re.fullmatch(
                 r"global/[a-z]+/(?:[a-z]{2}|portugal)(?:/[a-z0-9-]+)?/(?:raw|derived)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*", name
             ):
                 raise ValueError

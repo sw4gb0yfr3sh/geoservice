@@ -1,5 +1,33 @@
 # Implementation status
 
+## Prompt 13 · European OSM selections
+
+**Live acceptance, 2026-12-22.** The authorized Montenegro import published OSM revision 5 alongside the existing mainland Portugal installation. Its dated 2026-12-21 extract was 34,874,780 bytes and matched Geofabrik's published MD5 `7fc299a31625e28c18a3267ac61deaeb`. Download, import, validation and publication took 67.82 seconds end to end. The published OSM tables including indexes and TOAST occupied 193,060,864 bytes at the final live check, against the planner's estimate of 176,001,543 bytes. The plan's 17-second build estimate excludes acquisition. The observed Portugal calibration was 2,177,187,840 table bytes from 431,410,688 PBF bytes (5.05×), with 205.165 seconds recorded for the import attempt.
+
+| Live check | Result |
+|---|---|
+| Podgorica (42.44, 19.26) | Auto-selected `europe/me`, country Crna Gora, municipality Glavni grad Podgorica |
+| Nikšić (42.77, 18.95) | Auto-selected `europe/me`, country Crna Gora, municipality Opština Nikšić |
+| Montenegro inventory | 352 administrative features, 6,683 places, 18,879 POIs, 87,968 roads, 240,895 buildings, 7,323 water and 47,736 land-cover features |
+| Generalized layers | 1 country, 263 coastline features, 6,440 major roads, 1,194 major water features and 56 major places |
+| Terrain | Montenegro elevation reported `not_imported` at both samples. Country terrain and rendering remain later V2 work. |
+| Portugal continuity | The saved mainland inventory and the Lisbon and Porto lookup responses matched before and after the migration and Montenegro publication. Ready revisions remained OSM 1, DEM 2, contours 3 and hillshade 4. |
+| Explicit freshness check | Montenegro OSM returned `current` against provider metadata on the day of verification. |
+
+**Whole-Europe preflight.** The live metadata-only dry run mapped 49 areas to a single dated Europe PBF of 35,792,796,920 bytes. Estimates were 180,634,472,862 bytes for the final tables, 542,171,854,042 bytes of additional peak DB space, and 137,573,171,200 bytes of work space including a 128 GiB flat-nodes allowance. Estimated build time was 17,022 seconds excluding download. The guest free-space checks passed and the planner warned about visible RAM. No continental PBF was downloaded. Continental build time, usable coverage and peak disk consumption remain unverified. Inspect the host backing disks as well as the guest preflight before authorizing a large import.
+
+**Reproduce from WSL.** The first command only reads metadata. The second explicitly authorizes a Montenegro acquisition or verified reuse. The check-updates command reads provider metadata. Ordinary API lookups use local data.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe --dry-run
+docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe/me --apply
+docker compose exec -T gis python -m local_gis.cli datasets status europe/me
+docker compose exec -T gis python -m local_gis.cli datasets check-updates europe/me
+curl -fsS 'http://127.0.0.1:8000/reverse-geocode?lat=42.77&lon=18.95'
+```
+
+**Isolated verification.** `bash tests/acceptance/fixture.sh` completed on an internal Docker network with real osmium, osm2pgsql, PostGIS and headless QGIS. All 210 pytest tests passed in 81.99 seconds. The suite exercised overlapping PBFs with a shared road, union coverage, per-area lookups, a failed refresh preserving the previous revision, flat-nodes import on tiny IDs, backup/restore, all four render styles in PNG/SVG/PDF and restart persistence. The provider tests simulated interrupted Range transfers, moving-mirror snapshot selection and space refusal. After adding a combined-space check for shared filesystems, the five provider and planning tests passed again with container networking disabled. See the [operator selection and recovery procedures](data-sources.md#european-osm-selections).
+
 ## Prompt 12 · Operator storage
 
 Run `python geoservice.py storage` in Windows or `python3 geoservice.py storage --json` in the WSL checkout. The container command is `docker compose exec -T gis python -m local_gis.cli storage report --json`. All three read the operator settings. The host launcher can also inspect Windows disks, the active DB volume and external pack locations. See the [commented defaults](../geoservice.example.yaml) and [maintenance procedures](maintenance.md#operator-storage).

@@ -28,15 +28,15 @@ FLEX = CONFIG.parent / "osm-flex.lua"
 EXTRACT = "-9.8,36.7,-5.95,42.4"
 
 
-def run_tool(args, *, env=None, capture=False):
+def run_tool(args, *, env=None, capture=False, timeout=4 * 3600):
     """No shells, credentials in argv, raw source diagnostics or unbounded waits."""
     try:
         return subprocess.run(
-            args, check=True, timeout=4 * 3600, env=env, stderr=subprocess.DEVNULL,
+            args, check=True, timeout=timeout, env=env, stderr=subprocess.DEVNULL,
             stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         ).stdout
     except subprocess.TimeoutExpired as exc:
-        raise PublicationError(f"{args[0]} timed out after 4h. Check resources and staging.") from exc
+        raise PublicationError(f"{args[0]} exceeded its time limit. Check resources and staging.") from exc
     except (OSError, subprocess.CalledProcessError) as exc:
         command = f"osmium {args[1]}" if args[0] == "osmium" else "osm2pgsql flex"
         raise PublicationError(
@@ -44,8 +44,8 @@ def run_tool(args, *, env=None, capture=False):
         ) from exc
 
 
-def inspect(path: Path) -> datetime | None:
-    report = json.loads(run_tool(["osmium", "fileinfo", "-e", "-j", "--no-crc", path], capture=True))
+def inspect(path: Path, *, timeout=4 * 3600) -> datetime | None:
+    report = json.loads(run_tool(["osmium", "fileinfo", "-e", "-j", "--no-crc", path], capture=True, timeout=timeout))
     data = report["data"]
     if (report["file"]["format"] != "PBF" or report["header"]["with_history"]
             or not data["objects_ordered"] or data["multiple_versions"]

@@ -87,11 +87,11 @@ def _region(rows, data_root):
             latest = Attempt(revision_id=row["attempt_id"], state=row["state"],
                              started_at=row["started_at"], finished_at=row["finished_at"],
                              error=row["error"])
-        if latest and latest.state == "ready" and latest.revision_id != row["revision_id"]:
+        if active and latest and latest.state == "ready" and latest.revision_id != row["revision_id"]:
             raise SchemaError("Latest successful revision is unpublished")
         datasets.append(Dataset(
             component=row["component"], ready=active is not None and row["relations_present"],
-            state=latest.state if latest else "absent", latest_attempt=latest,
+            state=latest.state if latest and (active or latest.state != "ready") else "absent", latest_attempt=latest,
             freshness=row["freshness"], checked_at=row["checked_at"], active=active,
         ))
     by_name = {item.component: item for item in datasets}

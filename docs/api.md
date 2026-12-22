@@ -55,7 +55,7 @@ HTTP 200 indicates that PostGIS and the schema are available. Example after init
 {
   "status": "ok",
   "database": "connected",
-  "schema_version": "005_areas.sql",
+  "schema_version": "006_revision_masks.sql",
   "postgis_version": "3.7.0",
   "ready": false,
   "reason": "no_geographic_data",
@@ -123,7 +123,7 @@ Response from the repository's synthetic OSM fixture with an empty terrain catal
 }
 ```
 
-**Area selection.** Detection uses boundary-inclusive PostGIS coverage. When several masks cover the point, a subarea takes precedence over a country, then the smaller spheroidal area wins, then the bytewise canonical ID. The decision is independent of import readiness. An explicit registered area can return outside even if another area covers the point. An unregistered area returns 422 `unsupported_region`. On an automatic miss with several registered masks, `region` and `coverage_version` are null. With a sole mask, outside responses still identify it. Each timestamp match follows the same selection rules.
+**Area selection.** Detection uses boundary-inclusive PostGIS coverage. When several masks cover the point, areas with a published OSM membership take precedence. Within that group, a subarea wins over a country, followed by smaller spheroidal area and bytewise canonical ID. This lets a newly installed country serve a point inside an empty packaged subarea. An explicit registered area can return outside even if another area covers the point. An unregistered area returns 422 `unsupported_region`. On an automatic miss with several registered masks, `region` and `coverage_version` are null. With a sole mask, outside responses still identify it. Each timestamp match follows the same selection rules.
 
 `raw_admin_levels` contains the selected source object at each covering numeric level, including unmapped levels. Curated country definitions map these to the existing nullable hierarchy fields. Without a curated policy only the country level is interpreted; place geometry and named nearby features still apply. The actual covered countries depend on installed masks. Adding a configuration file alone registers no geographic data. [Country definitions](../config/areas/)
 

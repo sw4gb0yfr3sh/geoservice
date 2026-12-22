@@ -9,7 +9,7 @@ from local_gis.datasets.models import REGION, Layer
 from local_gis.datasets.publication import PublicationError
 
 LAYERS = ("admin", "places", "pois", "roads", "buildings", "water", "landcover")
-def validate_layer(conn: psycopg.Connection, schema: str, name: str) -> Layer:
+def validate_layer(conn: psycopg.Connection, schema: str, name: str, *, crop_mainland=True) -> Layer:
     table = sql.Identifier(schema, name)
     reference = f"{schema}.{name}"
     rejected, = conn.execute(sql.SQL("""
@@ -21,17 +21,18 @@ def validate_layer(conn: psycopg.Connection, schema: str, name: str) -> Layer:
 
     # Use the subdivided mask as an indexed lookup. Preserve whole crossing features,
     # including their off-mask vertices. Discard detached offshore polygon components.
-    conn.execute(sql.SQL("""
-        DELETE FROM {} AS f WHERE NOT EXISTS (
-            SELECT FROM context_mask m WHERE ST_Intersects(m.geom,f.geom)
-        )
-    """).format(table))
-    conn.execute(sql.SQL("""
-        UPDATE {} AS f SET geom = (
-            SELECT ST_Multi(ST_Collect(d.geom)) FROM ST_Dump(f.geom) d
-            WHERE EXISTS (SELECT FROM context_mask m WHERE ST_Intersects(m.geom,d.geom))
-        ) WHERE ST_NumGeometries(f.geom) > 1
-    """).format(table))
+    if crop_mainland:
+        conn.execute(sql.SQL("""
+            DELETE FROM {} AS f WHERE NOT EXISTS (
+                SELECT FROM context_mask m WHERE ST_Intersects(m.geom,f.geom)
+            )
+        """).format(table))
+        conn.execute(sql.SQL("""
+            UPDATE {} AS f SET geom = (
+                SELECT ST_Multi(ST_Collect(d.geom)) FROM ST_Dump(f.geom) d
+                WHERE EXISTS (SELECT FROM context_mask m WHERE ST_Intersects(m.geom,d.geom))
+            ) WHERE ST_NumGeometries(f.geom) > 1
+        """).format(table))
     records, invalid = conn.execute(sql.SQL("""
         SELECT count(*), count(*) FILTER (WHERE geom IS NULL OR ST_IsEmpty(geom)
             OR ST_SRID(geom) <> 4326 OR NOT ST_IsValid(geom)
@@ -61,12 +62,7 @@ def validate_layer(conn: psycopg.Connection, schema: str, name: str) -> Layer:
                  size_bytes=size, warnings=warnings)
 
 
-def promote(conn: psycopg.Connection, staging: str, revision: int) -> list[Layer]:
-    schema = f"osm_r{revision}"
-    conn.execute("SET LOCAL statement_timeout = '2h'")
-    conn.execute("SET LOCAL lock_timeout = '15s'")
-    conn.execute(sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(
-        sql.Identifier(staging), sql.Identifier(schema)))
+def mainland_context(conn):
     conn.execute("""
         CREATE TEMP TABLE context_mask ON COMMIT DROP AS
         SELECT ST_Subdivide(ST_Transform(ST_Buffer(ST_Transform(coverage,%s),2000),4326),128) geom
@@ -74,6 +70,15 @@ def promote(conn: psycopg.Connection, staging: str, revision: int) -> list[Layer
     """, (metric_srid(), REGION,))
     conn.execute("CREATE INDEX ON context_mask USING gist(geom)")
     conn.execute("ANALYZE context_mask")
+
+
+def promote(conn: psycopg.Connection, staging: str, revision: int) -> list[Layer]:
+    schema = f"osm_r{revision}"
+    conn.execute("SET LOCAL statement_timeout = '2h'")
+    conn.execute("SET LOCAL lock_timeout = '15s'")
+    conn.execute(sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(
+        sql.Identifier(staging), sql.Identifier(schema)))
+    mainland_context(conn)
     layers = [validate_layer(conn, schema, name) for name in LAYERS]
     policy = configured()[REGION.rsplit("/", 1)[0]]
     level = next(k for k, v in policy.admin_levels.items() if v == "municipality")

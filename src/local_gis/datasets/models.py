@@ -14,6 +14,7 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Count = Annotated[int, Field(strict=True, ge=0)]
 RelativeFile = Annotated[str, Field(pattern=r"^(raw|derived)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$")]
+SourceFile = Annotated[str, Field(pattern=r"^(raw|derived|sources/osm)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$")]
 
 
 class Model(BaseModel):
@@ -59,7 +60,7 @@ class Source(Model):
     urls: list[Text] = Field(default_factory=list)
     sha256: Digest
     source_bytes: Count
-    files: list[RelativeFile] = Field(default_factory=list)
+    files: list[SourceFile] = Field(default_factory=list)
     tile_sha256: dict[str, Digest] = Field(default_factory=dict)
     parent_revision: Annotated[int, Field(gt=0)] | None = None
 

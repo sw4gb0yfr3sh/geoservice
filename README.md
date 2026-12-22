@@ -110,6 +110,18 @@ Under `DATA_ROOT/global/europe/portugal/mainland/`, expect `raw/osm/`, `raw/elev
 
 **Fonte: Direção-Geral do Território (DGT)**, [CAOP2025 Continente](https://snig.dgterritorio.gov.pt/rndg/srv/api/records/198497815bf647ecaa990c34c42e932e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The coverage mask was reprojected, simplified at 50 m and rounded. It excludes Madeira and the Azores. See [data sources, limits and recovery](docs/data-sources.md) before interpreting points near the border or coast.
 
+## Import a European OSM selection
+
+Run these in WSL. The first command checks provider metadata, both live filesystems and the operator budget. The second explicitly authorizes bulk acquisition. Omit area arguments to use `selected_areas` in `geoservice.yaml`.
+
+```bash
+docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe/me europe/si
+docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe/me europe/si --apply
+docker compose exec -T gis python -m local_gis.cli datasets status europe/me
+```
+
+A disjoint selection can coexist with mainland Portugal. Point and timestamp clients use the published area masks automatically. Country imports provide OSM and indexed overview tables. Terrain generation and map rendering still use the mainland workflow. See [selection, recovery and planning estimates](docs/data-sources.md#european-osm-selections).
+
 ## Import mainland OpenStreetMap
 
 Start the stack above. For an offline test with the tiny synthetic OSM source, run the following command first. It converts the XML to PBF, uses the real importer in disposable databases and leaves your catalog unchanged.

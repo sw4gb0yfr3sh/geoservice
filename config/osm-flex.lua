@@ -1,6 +1,19 @@
 -- Local GIS OSM profile v1. The caller supplies a new, empty --schema per attempt.
 -- Keep positive native IDs disambiguated by N/W/R. Each object may serve more
 -- than one purpose (e.g. a named church building is also a POI).
+-- The operator process supplies validated country-policy languages. Preserve the
+-- original name and every localized tag even when no configured language matches.
+local languages = {}
+for lang in (os.getenv('GEOSERVICE_OSM_LANGUAGES') or ''):gmatch('[^,]+') do
+    table.insert(languages, 'name:' .. lang)
+end
+local function display_name(tags)
+    if tags.name then return tags.name end
+    for _, key in ipairs(languages) do
+        if tags[key] then return tags[key] end
+    end
+end
+
 local layers = {}
 for _, name in ipairs({'admin','places','pois','roads','buildings','water','landcover'}) do
     layers[name] = osm2pgsql.define_table{
@@ -29,7 +42,7 @@ local function emit(layer, class, tags, geom)
         rejected:insert{layer=layer, admin_level=tags.admin_level}
         return
     end
-    layers[layer]:insert{class=class, name=tags.name, admin_level=tags.admin_level,
+    layers[layer]:insert{class=class, name=display_name(tags), admin_level=tags.admin_level,
                          tags=tags, geom=geom}
 end
 
@@ -84,7 +97,8 @@ function osm2pgsql.process_way(object)
     -- This is purely cartographic linework. No route graph or node numbering.
     if t.highway and t.area ~= 'yes' then emit('roads', t.highway, t, line) end
     -- Closed water polygons may also carry a linear waterway tag. Emit once.
-    if t.waterway and t.area ~= 'yes' and not
+    if t.natural == 'coastline' then emit('water', 'coastline', t, line) end
+    if t.natural ~= 'coastline' and t.waterway and t.area ~= 'yes' and not
         (object.is_closed and t.area ~= 'no' and is_water_area(t)) then
         emit('water', t.waterway, t, line)
     end

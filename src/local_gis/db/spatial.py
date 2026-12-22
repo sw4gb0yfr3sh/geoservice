@@ -21,7 +21,9 @@ def detect_area(conn, lat: float, lon: float, area: str | None = None) -> str | 
     row = conn.execute("""
         SELECT region_id FROM regions
         WHERE (%s::text IS NULL OR region_id=%s) AND ST_Covers(coverage,ST_Point(%s,%s,4326))
-        ORDER BY (split_part(region_id,'/',3)<>'') DESC,
+        ORDER BY EXISTS (SELECT FROM revision_areas m WHERE m.region_id=regions.region_id
+                         AND m.component='osm' AND m.published) DESC,
+                 (split_part(region_id,'/',3)<>'') DESC,
                  ST_Area(coverage::geography),region_id COLLATE "C" LIMIT 1
     """, (area, area, lon, lat)).fetchone()
     return row[0] if row else None

@@ -84,7 +84,7 @@ def report(settings, required=0):
                                  "current_setting('geoservice.storage_fs', true)").fetchone()
         rows = conn.execute("""
             SELECT CASE WHEN n.nspname ~ '^osm_r[0-9]+$' THEN 'osm'
-                        WHEN n.nspname ~ '^osm_stage_[0-9]+$' THEN 'osm_staging'
+                        WHEN n.nspname ~ '^osm_stage_[0-9a-f]+$' THEN 'osm_staging'
                         WHEN n.nspname='public' AND c.relname IN
                             ('datasets','dataset_revisions','regions','revision_areas','schema_migrations')
                         THEN 'catalog' ELSE n.nspname END AS category,

@@ -71,9 +71,17 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--new-database", required=True)
     restore.add_argument("--new-data-root", required=True, type=Path)
     datasets = groups.add_parser("datasets").add_subparsers(dest="action", required=True)
+    selection = datasets.add_parser("osm-selection", help="plan or publish a Geofabrik country selection")
+    selection.add_argument("areas", nargs="*", help="area IDs, convenience group, or europe; default selected_areas")
+    mode = selection.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="plan using metadata only (default)")
+    mode.add_argument("--apply", action="store_true", help="authorize bulk acquisition and publication")
+    selection.add_argument("--refresh-index", action="store_true")
+    selection.add_argument("--replace-shared", action="store_true", help="retire omitted overlapping OSM members")
+    selection.add_argument("--force", action="store_true", help="build a new revision from verified cached inputs")
     datasets.add_parser("list").add_argument("--json", action="store_true")
     datasets.add_parser("status").add_argument("region", type=canonical_id)
-    datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", choices=[REGION, LEGACY_MAINLAND])
+    datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", type=canonical_id)
     datasets.add_parser("sync", help="refresh the manifest from PostGIS")
     importer = datasets.add_parser("import", help="publish OSM, local terrain or both")
     importer.add_argument("region", choices=[REGION, LEGACY_MAINLAND])
@@ -134,6 +142,14 @@ def main(argv: list[str] | None = None) -> int:
             check_live(args.new_data_root)
             restore(settings, args.bundle, args.new_database, args.new_data_root)
             return 0
+        if args.action == "osm-selection":
+            from local_gis.datasets.osm_selection import execute
+            try:
+                execute(settings, args.areas, apply=args.apply, refresh=args.refresh_index,
+                        replace_shared=args.replace_shared, force=args.force)
+            except ValueError as exc:
+                raise RuntimeError(f"Invalid selection or Geofabrik metadata: {exc}") from None
+            return 0
         if args.action == "import":
             component = args.component
             if args.sha256 is not None and (component not in ("osm", "all") or not args.from_local):
@@ -164,9 +180,9 @@ def main(argv: list[str] | None = None) -> int:
             check_schema(conn)
             if args.action == "check-updates":
                 from local_gis.datasets.freshness import check_updates
-                outcome = check_updates(conn, settings, use_cache=False)
+                outcome = check_updates(conn, settings, use_cache=False, area=args.region)
                 print("Freshness check:", outcome)
-                display(inventory(conn, settings.data_root, area=REGION).regions[0], detail=True)
+                display(inventory(conn, settings.data_root, area=args.region).regions[0], detail=True)
             elif args.action == "validate":
                 definition, _ = validate_region(conn)
                 print(f"Valid {definition.id} {definition.coverage.version} EPSG:4326")
