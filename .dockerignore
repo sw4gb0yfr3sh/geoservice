@@ -9,7 +9,7 @@
 !config/regions/*.geojson
 !tests/fixtures/*.json
 !config/osm-flex.lua
-!config/glo30.json
+!config/glo30.json.gz
 !tests/fixtures/*.osm.xml
 !tests/fixtures/timestamp-track.xml
 !styles/*.yaml

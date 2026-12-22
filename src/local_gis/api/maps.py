@@ -13,7 +13,6 @@ from fastapi import Request, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from local_gis.db.crs import metric_srid
 from local_gis.api.uploads import read_upload
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import ExtentPadding, PageDpi, PagePixels, Preset
@@ -27,6 +26,7 @@ class MapOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     style: Preset
     format: Literal["png", "svg", "pdf"]
+    projection: Literal["local", "country"] = Field(default="local", description="Route-centred UTM or Europe LAEA country-context projection. Both fit the route.")
     width_px: PagePixels | None = None
     height_px: PagePixels | None = None
     dpi: PageDpi | None = None
@@ -82,6 +82,13 @@ def register_maps(app, settings, error_model):
                       "headers": {name: {"schema": {"type": "string"}} for name in
                                   ("X-Map-CRS", "X-Map-Bbox", "X-Map-Frame", "X-Map-Style", "X-Map-Sources", "X-Map-Warnings")}}
 
+    responses[200]["headers"]["X-Map-CRS"]["description"] = (
+        "Actual output EPSG code. Local maps use route-centred WGS84 UTM, country projection uses EPSG:3035."
+    )
+    responses[200]["headers"]["X-Map-Bbox"]["description"] = (
+        "West,south,east,north in projected metres in X-Map-CRS."
+    )
+
     @app.post("/maps/gpx", response_class=Response, responses=responses, openapi_extra={
         "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": schema}}}})
     async def map_gpx(request: Request):
@@ -89,7 +96,7 @@ def register_maps(app, settings, error_model):
         if busy.locked():
             raise LookupFailure(429, "renderer_busy", "One map is in progress. Retry after it completes.")
         async with busy:
-            data, fields = await read_upload(request, settings, max_fields=7, field_bytes=4096,
+            data, fields = await read_upload(request, settings, max_fields=8, field_bytes=4096,
                                              timeout=settings.render_timeout_seconds)
             try:
                 opts = MapOptions.model_validate(fields)
@@ -106,12 +113,12 @@ def register_maps(app, settings, error_model):
                 root = Path(work)
                 await run_in_threadpool((root / "input.gpx").write_bytes, data.getbuffer())
                 (root / "job.json").write_text(json.dumps({"style": style.model_dump(), "format": opts.format,
-                                                          "title": opts.title}))
+                                                          "title": opts.title, "projection": opts.projection}))
                 result = await run_worker(root, settings)
                 output = await run_in_threadpool((root / "map").read_bytes)
             return Response(output, media_type=MIME[opts.format], headers={
                 "Content-Disposition": f'attachment; filename="route-{style.id}.{opts.format}"',
-                "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": f"EPSG:{metric_srid()}",
+                "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": result["crs"],
                 "X-Map-Frame": ",".join(map(str, result["frame"])),
                 "X-Map-Bbox": ",".join(f"{n:.3f}" for n in result["bbox"]),
                 "X-Map-Sources": json.dumps(result["sources"], separators=(",", ":")),

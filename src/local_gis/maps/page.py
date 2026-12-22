@@ -10,6 +10,7 @@ from qgis.PyQt.QtGui import (
 from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.core import Qgis, QgsMapRendererCustomPainterJob, QgsMapSettings, QgsRectangle
 
+from local_gis.db.crs import ground_resolution
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import Contours, Dot, Fill, Hillshade
 
@@ -19,7 +20,7 @@ def fit_extent(segments, page, frame, route):
     ys = [p[1] for s in segments for p in s]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     if not all(map(math.isfinite, (x0, x1, y0, y1))) or max(x1 - x0, y1 - y0) > 900000:
-        raise LookupFailure(422, "route_extent", "Use a shorter route near mainland Portugal.")
+        raise LookupFailure(422, "route_extent", "Use a route spanning at most 900 km.")
     width = max(x1 - x0, page.min_extent_m) + 2 * page.padding_m
     height = max(y1 - y0, page.min_extent_m) + 2 * page.padding_m
     stroke = route.width_mm + (2 * route.casing.edge_mm if route.casing.visible else 0)
@@ -307,7 +308,7 @@ def export(path, fmt, sheet, crs, segments, bbox, res, layers, keys):
             painter.setOpacity(style.route.opacity)
             painter.drawImage(0, 0, overlay)
             painter.restore()
-        sheet.furniture(painter, keys, res)
+        sheet.furniture(painter, keys, ground_resolution(crs.postgisSrid(), bbox, res))
     finally:
         painter.end()
     if fmt == "png" and not device.save(str(path), "PNG"):

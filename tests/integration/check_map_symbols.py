@@ -20,10 +20,11 @@ def verify():
         sets = {d.component:d.active for d in region.datasets}
         tables = {l.name:l.table for l in sets["osm"].layers}
         bbox, = conn.execute("""SELECT ARRAY[ST_XMin(g),ST_YMin(g),ST_XMax(g),ST_YMax(g)] FROM
-            (SELECT ST_Transform(ST_MakeEnvelope(-9.155,38.715,-9.13,38.735,4326),3763) g) m""").fetchone()
+            (SELECT ST_Transform(ST_MakeEnvelope(-9.155,38.715,-9.13,38.735,4326),32629) g) m""").fetchone()
 
         def layer(spec, table, scale=1000, tier=None):
-            return vector_layer(conn, table, spec, bbox, .2, 10000, style, style.layout.font, scale, tier)[0]
+            return vector_layer(conn, table, spec, bbox, .2, 10000, style, style.layout.font, scale, tier,
+                                srid=32629, source_srid=3035 if tier else 4326)[0]
 
         roads = layer(specs["roads"], tables["roads"])
         cats = {c.value():c.symbol().clone() for c in roads.renderer().categories()}

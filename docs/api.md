@@ -34,10 +34,10 @@ HTTP 200 returns the same JSON object as `datasets list --json` and the generate
 ```
 
 - `state` describes the latest attempt. It can be `absent`, `importing`, `ready` or `failed`. `latest_attempt` includes the revision ID, state, start, optional finish and optional safe error.
-- `ready` indicates a usable published revision. A terrain product can retain an active reference while unavailable. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. A missing cataloged OSM table makes the component unavailable. Reimport a verified source to repair it. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. A revision lists its `area_ids` and `owner_area`. Its files are relative to the owner’s `storage` directory. Multiple areas may share a revision ID. Tables are identifiers, never SQL fragments.
+- `ready` indicates a usable published revision. A terrain product can retain an active reference while unavailable. A failed or ongoing refresh can coexist with `ready: true`. `active` contains the published revision ID, UTC import time, source and layers. Source fields include provider, public URLs, version, optional date, SHA-256, bytes, optional parent revision, files, license and attribution. For OSM, `data_timestamp` is the PBF replication time or latest object time when known, `provider_md5` is the dated download checksum (null for local inputs) and `import_profile` identifies the processing settings. Each layer has a name, SRID, warnings and either a logical table or a file. Published OSM layers are validated together. A missing cataloged OSM table makes the component unavailable. Reimport a verified source to repair it. The table references point to the immutable revision. Counts, bytes, resolution and base interval in metres are supplied where applicable. A revision lists its `area_ids` and `owner_area`. Area VRTs are relative to the owner’s `storage` directory. Shared `sources/dem/…` and `raster.tiles[].file` paths are relative to DATA_ROOT. Multiple areas may share a revision ID. Tables are identifiers, never SQL fragments.
 - Freshness is independent of readiness. Values are `not_checked`, `unknown`, `current` or `newer_available`. The latter three carry a cached UTC `checked_at`. An unknown result cannot establish currency. No provider check runs here.
 
-For terrain, `source.tile_sha256` maps original TIFF names to digests on the DEM revision. Derived products name the DEM via `source.parent_revision`. Layers carry `processing`, `vertical_reference` and optional `raster` metadata including projected bounds, dimensions, nodata, overview factors, valid pixel count and checksum. See [terrain processing](data-sources.md#processing-and-sampling). Raster readiness checks presence and size. Contours require both the revision table and stable view. Derived products require the matching usable DEM. Their `current` describes local generation against that DEM. Publishing a new DEM marks old derivatives `newer_available` and unusable until regenerated. A missing file can change live readiness before the next manifest sync.
+For terrain, `source.tile_sha256` maps original TIFF names to digests on the DEM revision. Derived products name the DEM via `source.parent_revision`. Layers carry `processing`, `vertical_reference` and optional `raster` metadata including projected bounds, dimensions, nodata, overview factors, valid pixel count and checksum. See [terrain processing](data-sources.md#processing-and-sampling). Raster readiness checks presence and size. Contours require the revision relation and, on mainland Portugal, the compatibility view. Derived products require the matching usable DEM. Their `current` describes local generation against that DEM. Publishing a new DEM marks old derivatives `newer_available` and unusable until regenerated. A missing file can change live readiness before the next manifest sync.
 
 ## GET /health
 
@@ -55,7 +55,7 @@ HTTP 200 indicates that PostGIS and the schema are available. Example after init
 {
   "status": "ok",
   "database": "connected",
-  "schema_version": "006_revision_masks.sql",
+  "schema_version": "007_terrain_tiles.sql",
   "postgis_version": "3.7.0",
   "ready": false,
   "reason": "no_geographic_data",
@@ -135,7 +135,7 @@ For each level the smallest covering area by spheroidal area wins, then OSM type
 
 | HTTP | Result and action |
 | --- | --- |
-| 200 inside | Inspect `missing_municipality`, `unnamed_admin` and `overlapping_admin` before using place suggestions. A DEM status other than `ok` gives null height and a `dem_` warning with the same suffix. `not_imported` means no published raster, `unavailable` means its artifact cannot be used, `outside_raster` means the pixel falls outside the raster bounds, and `nodata` means the pixel has no value. |
+| 200 inside | Inspect `missing_municipality`, `unnamed_admin` and `overlapping_admin` before using place suggestions. A DEM status other than `ok` gives null height and a `dem_` warning with the same suffix. `not_imported` means no published raster, `unavailable` means its artifact cannot be used, `outside_raster` means the pixel falls outside the raster bounds, `absent_at_source` means the published tile index omits the cell, and `nodata` means a pixel in a listed cell has no value. |
 | 200 outside | `coverage: "outside"`, warning `outside_coverage`. GPS coordinates are retained. Elevation, OSM revision and place fields are null and candidate lists empty. This also applies before any OSM import. |
 | 422 | `invalid_input` for invalid, missing or extra parameters, or `unsupported_region`. Correct the query using the documented parameters. |
 | 503 | `osm_unavailable` for an inside point without published OSM. Import OSM and retry. For `schema_unavailable` check migrations and published layers. For `database_unavailable` check connectivity and query timeout. |
@@ -257,7 +257,8 @@ Send one multipart file named `gpx` and two required text fields, `style` and `f
 | `style` | Required. `minimalist`, `topographic`, `street`, `monochrome`. |
 | `format` | Required. `png`, `svg`, `pdf`. |
 | `width_px`, `height_px`, `dpi` | Optional integer overrides. Each side 256–8192 px, 72–600 DPI, at most 16 million pixels. Leave 90 × 90 mm within preset margins and enough space for the actual title, labels and source credits. Defaults come from the style. |
-| `padding_m` | Optional 10–50000 m on each side in EPSG:3763. The extent is further expanded to preserve aspect and keep markers within the map frame. |
+| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Both fit the route. Read the actual EPSG code from the response. |
+| `padding_m` | Optional 10–50000 m on each side in the selected map CRS. The extent is further expanded to preserve aspect and keep markers within the map frame. |
 | `title` | Optional, at most 120 printable characters on one line. Styles can suppress it. Oversized text returns a layout error. |
 
 ```bash
@@ -288,12 +289,12 @@ print(response.headers["X-Map-Sources"], response.headers["X-Map-Warnings"])
 
 | Header | Meaning |
 | --- | --- |
-| `X-Map-CRS`, `X-Map-Bbox` | `EPSG:3763` and comma-separated west,south,east,north in projected metres, rounded to the millimetre. |
+| `X-Map-CRS`, `X-Map-Bbox` | The actual EPSG code and comma-separated west,south,east,north in projected metres, rounded to the millimetre. |
 | `X-Map-Frame` | Comma-separated left,top,width,height of the map rectangle in nominal output pixels from the top left of the page. Bbox applies to this rectangle. |
-| `X-Map-Style`, `X-Map-Sources` | Applied preset and compact JSON of component revision IDs and the mainland coverage version. Use `/datasets` for provenance. |
+| `X-Map-Style`, `X-Map-Sources` | Applied preset and compact JSON of component revision IDs and the selected coverage version. Use `/datasets` for provenance. |
 | `X-Map-Warnings` | Empty, or comma-separated codes. `partial_track_coverage` and `partial_frame_coverage` indicate geometry or page extent beyond the supported mask. `partial_terrain` means the raster footprint or sampled valid pixels only partly cover the frame. `missing_<layer>` indicates an absent optional OSM layer reference. `no_visible_context` identifies an extent with no drawable local basemap features. |
 
-A track must intersect the actual mainland mask. A partially covered track retains its full geometry. A projected span over 900 km is rejected. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. Enabled terrain requires a ready matching revision. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
+A track must intersect an installed area mask. A partially covered track retains its full geometry. A projected span over 900 km is rejected. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. Enabled terrain requires a ready matching revision. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
 
 One render is admitted at a time in the single API process. GPX byte, XML element, nesting and point limits match the track endpoint. The streaming multipart cap is `GPX_MAX_BYTES` plus 20 KiB for fields and framing. Each text part is limited to 4 KiB. Upload and renderer each have a deadline of `RENDER_TIMEOUT_SECONDS` (default 60, range 1–300). The offscreen subprocess uses a private temporary directory, local Qt resources, a 4 GiB virtual memory ceiling and a 64 MiB per-file ceiling. The parent terminates overdue workers and cleans up request data and output. Service logs identify error types and code locations without logging the GPX, title, bbox or uploaded filename.
 

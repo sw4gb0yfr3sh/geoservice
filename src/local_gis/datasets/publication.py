@@ -25,7 +25,7 @@ Builder = Callable[[psycopg.Connection, int], list[Layer]]
 
 def publish(settings: Settings, component: Component, source: Source, build: Builder,
             *, skip_matching: bool = False, area_ids: tuple[str, ...] = (REGION,),
-            prepare_areas=None, replace_shared=False) -> int | None:
+            prepare_areas=None, replace_shared=False, transaction=None) -> int | None:
     """Build and validate revision-specific artifacts, then atomically switch visibility.
 
     The callback receives a transaction and revision ID. Never overwrite published
@@ -38,8 +38,9 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
         raise ValueError("A revision must cover at least one installed area.")
     owner = areas[0]
     source = Source.model_validate(source.model_dump())
-    with connect(settings) as conn:
-        conn.autocommit = True
+    with (nullcontext(transaction) if transaction is not None else connect(settings)) as conn:
+        if transaction is None:
+            conn.autocommit = True
         key = (owner, component)
         # Session lock survives commits, and releases even on a killed connection.
         # Serialize the DEM and all of its dependants across their entire builds.
@@ -84,10 +85,14 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                 SELECT 1 FROM dataset_revisions WHERE region_id=%s AND component=%s AND published
                   AND (SELECT array_agg(region_id ORDER BY region_id) FROM revision_areas m
                        WHERE m.revision_id=dataset_revisions.revision_id)=%s::text[]
+                  AND (component <> 'dem' OR NOT EXISTS (
+                      SELECT FROM revision_areas m JOIN regions r USING(region_id)
+                      WHERE m.revision_id=dataset_revisions.revision_id AND NOT ST_OrderingEquals(m.coverage,r.coverage)))
                   AND source->>'sha256'=%s AND source->>'import_profile'=%s
             """, (*key, areas, source.sha256, source.import_profile)).fetchone()
         if duplicate:
-            sync_manifest(settings)
+            if transaction is None:
+                sync_manifest(settings)
             return None
         bootstrap = prepare_areas and conn.execute(
             "SELECT count(*) FROM regions WHERE region_id=ANY(%s)", (areas,)
@@ -105,7 +110,7 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     SELECT %s,unnest(%s::text[]),%s,false
                 """, (revision, areas[1:], component))
             try:
-                if not bootstrap:
+                if not bootstrap and transaction is None:
                     sync_manifest(settings)
                 with conn.transaction():
                     layers = TypeAdapter(list[Layer]).validate_python(build(conn, revision))
@@ -151,11 +156,13 @@ def publish(settings: Settings, component: Component, source: Source, build: Bui
                     """, (str(exc)[:500] if isinstance(exc, PublicationError) else
                           "Import failed or interrupted. Inspect staging and retry.", revision))
                 try:
-                    if not bootstrap:
+                    if not bootstrap and transaction is None:
                         sync_manifest(settings)
                 except Exception:
                     logging.error("Manifest unavailable after failure. Run datasets sync.")
                 raise
+        if transaction is not None:
+            return revision
         # A mirror error after the commit must never imply that the import rolled back.
         try:
             sync_manifest(settings)

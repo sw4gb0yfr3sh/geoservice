@@ -14,7 +14,7 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Count = Annotated[int, Field(strict=True, ge=0)]
 RelativeFile = Annotated[str, Field(pattern=r"^(raw|derived)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$")]
-SourceFile = Annotated[str, Field(pattern=r"^(raw|derived|sources/osm)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$")]
+SourceFile = Annotated[str, Field(pattern=r"^(raw|derived|sources/osm|sources/dem)/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$")]
 
 
 class Model(BaseModel):
@@ -62,6 +62,7 @@ class Source(Model):
     source_bytes: Count
     files: list[SourceFile] = Field(default_factory=list)
     tile_sha256: dict[str, Digest] = Field(default_factory=dict)
+    absent_at_source: list[str] = Field(default_factory=list)
     parent_revision: Annotated[int, Field(gt=0)] | None = None
 
     @field_validator("urls")
@@ -75,6 +76,16 @@ class Source(Model):
         return urls
 
 
+class RasterTile(Model):
+    file: Annotated[str, Field(pattern=r"^derived/(?:dem|hillshade)/3035/[a-f0-9]{64}\.tif$")]
+    sha256: Digest
+    size_bytes: Count
+    x: int
+    y: int
+    pixels: int = Field(gt=0)
+    valid_pixels: Count
+
+
 class Raster(Model):
     sha256: Digest
     bounds: tuple[float, float, float, float]
@@ -83,6 +94,7 @@ class Raster(Model):
     valid_pixels: Count
     nodata: float
     overviews: list[int]
+    tiles: list[RasterTile] = Field(default_factory=list)
 
 
 class Layer(Model):

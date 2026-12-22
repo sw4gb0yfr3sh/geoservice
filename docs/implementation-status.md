@@ -1,5 +1,33 @@
 # Implementation status
 
+## Prompt 14 · European tiled terrain and map projections
+
+On 2026-12-22 both installed areas published a 30 m EPSG:3035 DEM, 20 m contours and metric hillshade. Mainland Portugal retained OSM revision 1 and published terrain revisions 9/10/11 (DEM/contours/hillshade). Montenegro retained OSM revision 5 and published 6/7/8. The original mainland terrain revisions 2/3/4, TIFFs and contour table remain available in history. New revision views reference shared contour fragments and new area VRTs reference shared raster tiles.
+
+| Live measurement | Mainland Portugal | Montenegro |
+|---|---:|---:|
+| Source COGs including edge context | 22 | 7 |
+| Source bytes | 779,467,024 | 265,595,695 |
+| Projected 1024 × 1024 cores | 133 | 30 |
+| Unlisted source cells in buffered envelopes | 4 | 1 |
+| DEM TIFFs plus area VRT, bytes | 430,145,250 | 90,471,110 |
+| Hillshade TIFFs plus area VRT, bytes | 115,982,987 | 30,131,060 |
+| Contour fragments | 257,667 | 86,134 |
+| Increase in PostgreSQL terrain table/index bytes | 454,131,712 | 214,360,064 |
+| Source acquisition and verification | 17.27 s | 26.05 s |
+| Live terrain build and atomic publication from cached COGs | 180.56 s | 53.77 s |
+| Verified repeat with unchanged revision IDs | 2.79 s | 1.04 s |
+
+Acquisition reused the 19 original mainland COGs and fetched three additional source cells. Montenegro fetched all seven. The raster figures are logical file sizes including overviews. The database delta excludes WAL. The input envelopes include margin outside the country. Absent cells are listed explicitly in the revision source and plan. Measurements apply to these builds on this host.
+
+**Migration drill.** A separate database cloned from the existing installation and a separate geographic root exercised the migration before live publication. The copied Montenegro build took 53.21 s and mainland build took 179.42 s with verified inputs. Regenerating from original source samples avoided a second interpolation of the V1 mosaic. The live checks confirmed the three superseded mainland revisions still had state `ready` after cutover, with `published=false`. The drill database `p14_upgrade_drill` and ignored `outputs/p14-upgrade/` root were retained separately. The drill database measured 3,435,607,731 bytes. Original inputs in that root are hard-linked.
+
+**Real lookups and inspection.** Lisbon returned 69.43 m, Porto 83.84 m and the Serra da Estrela probe 1949.87 m (previous grid 69.55, 82.55, 1945.75 m respectively). Podgorica returned 45.51 m and Nikšić 635.17 m. Regeneration changes the nearest 30 m pixel, particularly on slopes. The inspected 1800 × 1260 topographic PNGs under `DATA_ROOT/exports/prompt14/` used synthetic short routes over real geography. Lisbon used EPSG:32629 and Podgorica EPSG:32634. Both showed the route, endpoints, scale bar, attribution and relief without a visible tile seam. Dense city-centre POI labels compete with terrain detail. After recreating the service, both areas rendered topographic maps in their local UTM CRS and in EPSG:3035. The final two-area selection reused the published revisions in 3.63 s.
+
+**Offline acceptance.** `bash tests/acceptance/fixture.sh` completed on a fresh internal-only Compose network. All **217 tests passed, zero skipped**, in 131.96 s of pytest time. Cropped source fixtures at 39.5°, 55.5° and 64.5°N used their respective 1, 1.5 and 2 arcsecond longitude grids. Tiled hillshade pixels and rendered topographic PNGs matched a continuous-mosaic reference exactly. Summed contour length matched the dissolved geometry length, and the SVG scale bars matched ellipsoidal ground distance within 0.2%. Tests distinguished valid zero, nodata and an absent provider cell, reused tiles across area owners, and injected a hillshade failure before cutover to verify the previous three revisions stayed usable. The drill also exercised backup/restore, service restart and all four presets in PNG, SVG and PDF. `bash tests/smoke.sh` passed against the live service on migration 007.
+
+**Reproduce.** The offline plan and explicit acquisition commands are in the [README](../README.md#import-mainland-elevation-and-contours). The [data source guide](data-sources.md#copernicus-glo-30) records the verified 26,450-cell provider index, its checksums and the latitude bands. The [architecture](architecture.md#terrain-grid-and-map-projections) describes projected tile ownership, halo clipping and scale calibration. Whole-country framing and generalized-layer selection are scoped to Prompt 15.
+
 ## Prompt 13 · European OSM selections
 
 **Live acceptance, 2026-12-22.** The authorized Montenegro import published OSM revision 5 alongside the existing mainland Portugal installation. Its dated 2026-12-21 extract was 34,874,780 bytes and matched Geofabrik's published MD5 `7fc299a31625e28c18a3267ac61deaeb`. Download, import, validation and publication took 67.82 seconds end to end. The published OSM tables including indexes and TOAST occupied 193,060,864 bytes at the final live check, against the planner's estimate of 176,001,543 bytes. The plan's 17-second build estimate excludes acquisition. The observed Portugal calibration was 2,177,187,840 table bytes from 431,410,688 PBF bytes (5.05×), with 205.165 seconds recorded for the import attempt.

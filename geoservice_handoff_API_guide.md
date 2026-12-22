@@ -18,7 +18,7 @@ This guide describes the **Local GIS API 0.3.0**. Set a base URL in the client. 
 
 **EXIF/IPTC/XMP client.** Read capture times, offsets, existing GPS and image identifiers locally. Submit timestamps in a batch with opaque IDs. Review the returned matches and suggestions before choosing which tags to write. File selection, image decoding, metadata encoding, sidecars, conflict resolution, backups and preservation of originals belong to the client. Geoservice accepts no photo, image path or directory, and never modifies a photograph.
 
-The service resolves points against installed area masks. The shipped operational import and renderer cover **mainland Portugal** using local OSM features, a versioned DGT mainland mask, and optionally a prepared Copernicus GLO-30 surface model and its derivatives. Madeira, the Azores and Spain are outside this dataset. Query and render requests work offline after import. There is no forward address search, per-feature download endpoint, live tile service, interactive map UI, routing, road snapping or trail-node API. A GPX time match outside mainland coverage can still yield useful GPS.
+The service resolves points against installed area masks. The verified installations cover **mainland Portugal and Montenegro** using local OSM features, area masks from the versioned DGT mainland boundary or OSM, and a prepared Copernicus GLO-30 surface model and its derivatives. Madeira, the Azores and Spain are outside this dataset. Query and render requests work offline after import. There is no forward address search, per-feature download endpoint, live tile service, interactive map UI, routing, road snapping or trail-node API. A GPX time match outside mainland coverage can still yield useful GPS.
 
 ## Connect and inspect availability
 
@@ -73,7 +73,7 @@ A point result includes `raw_admin_levels` with source level/ID/name for each se
 
 **Nearby features.** Up to 20 named POIs and natural features carry `osm_type`, `osm_id`, `feature_class`, `name` and spheroidal `distance_m` to the geometry. Ties use type and ID. A containing polygon can be zero metres away. Name selection tries the requested language, its base language, the original name and then the area’s configured languages. Preserve accents and treat nearby names as candidates for review.
 
-**Height.** `elevation` contains `status`, `revision`, `elevation_m`, `units`, `source`, `method` and `vertical_reference` when inside. Only `status: "ok"` supplies a usable value, including a legitimate zero. The production DEM samples the nearest prepared 30 m pixel, in metres relative to EGM2008. A surface can include trees or buildings. Other states are `not_imported` (no published DEM), `unavailable` (artifact unusable), `outside_raster` and `nodata`. These produce a null value and a corresponding `dem_<status>` warning. Outside the regional mask the entire elevation object is null.
+**Height.** `elevation` contains `status`, `revision`, `elevation_m`, `units`, `source`, `method` and `vertical_reference` when inside. Only `status: "ok"` supplies a usable value, including a legitimate zero. The production DEM samples the nearest prepared 30 m pixel, in metres relative to EGM2008. A surface can include trees or buildings. Other states are `not_imported` (no published DEM), `unavailable` (artifact unusable), `outside_raster`, `absent_at_source` (cell omitted from provider index) and `nodata`. These produce a null value and a corresponding `dem_<status>` warning. Outside the regional mask the entire elevation object is null.
 
 ## POST /geocode/track — GPX and capture times
 
@@ -148,14 +148,15 @@ The same `metadata` object is returned by a point lookup and inside a matched it
 
 ## POST /maps/gpx — render a map
 
-Send **multipart/form-data** with one `gpx` file and distinct plain-text fields. Unlike the batch endpoint there is **no `options` JSON field**. The service uses track geometry in document order, preserves segment breaks, and supports untimed and single-point tracks. Rendering requires an intersection with the mainland mask. A partly covered track retains its full geometry. A wholly outside track or an excessive projected span (over 900 km) gives HTTP 422.
+Send **multipart/form-data** with one `gpx` file and distinct plain-text fields. Unlike the batch endpoint there is **no `options` JSON field**. The service uses track geometry in document order, preserves segment breaks, and supports untimed and single-point tracks. Rendering requires an intersection with an installed area mask. A partly covered track retains its full geometry. A wholly outside track or an excessive projected span (over 900 km) gives HTTP 422.
 
 | Form field | Values |
 | --- | --- |
 | `style` | Required preset ID. `minimalist` emphasizes the route, `street` roads and buildings, `monochrome` grayscale print, `topographic` relief and contours. |
 | `format` | Required: `png` → `image/png`, `svg` → `image/svg+xml`, `pdf` → `application/pdf`. |
 | `width_px`, `height_px`, `dpi` | Optional integers, each side 256–8192 px and 72–600 DPI. Product ≤16 million pixels or the lower operator limit. Leave at least 90 × 90 mm within preset margins and enough space for title, credits and furniture. |
-| `padding_m` | Optional 10…50000 metres per side in EPSG:3763. The extent expands further to preserve aspect and minimum extent. |
+| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Both fit the route. Read the actual EPSG code from the response. |
+| `padding_m` | Optional 10…50000 metres per side in the selected map CRS. The extent expands further to preserve aspect and minimum extent. |
 | `title` | Optional single printable line, at most 120 characters. It must fit the page and the preset can hide it. |
 
 Omitting layout overrides uses the current preset. The server loads the selected operator-managed YAML for each render. Requests cannot upload styles, pick data paths or alter layers individually. Every render needs OSM. The topographic preset always needs a ready DEM and, with shipped settings, matching contours and hillshade. Other presets enabling those layers acquire the corresponding requirements. Offer a different preset explicitly when terrain is unavailable.
@@ -171,7 +172,7 @@ On HTTP 200 the body is the finished file, with `Cache-Control: no-store` and a 
 | Success header | Meaning |
 | --- | --- |
 | `X-Map-Style`, `X-Map-Sources` | Applied preset and a compact JSON object of revision IDs for the used components plus the string `coverage` version. Parse sources as JSON. |
-| `X-Map-CRS`, `X-Map-Bbox` | `EPSG:3763` (Portugal TM06) and comma-separated west,south,east,north in **projected metres**. Do not interpret these as GPS coordinates. |
+| `X-Map-CRS`, `X-Map-Bbox` | The actual EPSG code and comma-separated west,south,east,north in **projected metres**. Do not interpret these as GPS coordinates. |
 | `X-Map-Frame` | Comma-separated left,top,width,height in nominal page pixels from the top left. The bbox covers this map rectangle, excluding page furniture outside it. |
 | `X-Map-Warnings` | Empty string or comma-separated codes. `partial_track_coverage` or `partial_frame_coverage` means geometry or frame extends beyond the mask. `partial_terrain` means partial raster coverage. `missing_<layer>` and `no_visible_context` flag missing local basemap context. |
 

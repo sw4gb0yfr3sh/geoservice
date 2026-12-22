@@ -68,7 +68,7 @@ class Suggestions(BaseModel):
 
 WarningCode = Literal["outside_coverage", "overlapping_admin", "missing_municipality",
                       "unnamed_admin", "dem_not_imported", "dem_unavailable",
-                      "dem_nodata", "dem_outside_raster"]
+                      "dem_absent_at_source", "dem_nodata", "dem_outside_raster"]
 
 
 class PointResult(BaseModel):

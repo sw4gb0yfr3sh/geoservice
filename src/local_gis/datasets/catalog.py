@@ -41,7 +41,7 @@ def inventory(conn: psycopg.Connection, data_root: Path | None = None, *, area: 
                    d.component, d.freshness, d.checked_at,
                    CASE WHEN d.component='contours' THEN
                        to_regclass(a.layers->0->>'table') IS NOT NULL AND
-                       to_regclass('terrain.contours') IS NOT NULL
+                       (a.region_id <> 'europe/pt/mainland' OR to_regclass('terrain.contours') IS NOT NULL)
                    WHEN d.component='osm' THEN NOT EXISTS (
                        SELECT FROM jsonb_array_elements(a.layers) layer
                        WHERE to_regclass(layer->>'table') IS NULL
@@ -101,6 +101,9 @@ def _region(rows, data_root):
             continue
         base = data_root.resolve() / "global" / storage_key(item.active.owner_area)
         if any(layer.file and not artifact_present(base, layer) for layer in item.active.layers):
+            item.ready = False
+        if any(not artifact_present(data_root.resolve(), tile) for layer in item.active.layers
+               if layer.raster for tile in layer.raster.tiles):
             item.ready = False
         if item.component in ("contours", "hillshade"):
             if not dem.ready or item.active.source.parent_revision != dem.active.revision_id:

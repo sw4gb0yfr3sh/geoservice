@@ -10,6 +10,8 @@ import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from pyproj import Transformer
+from local_gis.datasets.terrain_grid import Block
 from osgeo import gdal, osr
 
 from local_gis.datasets.areas import storage_key
@@ -30,46 +32,42 @@ def point(col, row):
     return dict(lon=WEST + col * STEP, lat=NORTH - row * STEP)
 
 
-def small_mask(conn):
-    # Cut a notch from the east edge, distinct from the nodata hole in the west.
-    return conn.execute("""
-        WITH clipped AS (
-            SELECT ST_Transform(ST_Difference(
-                ST_Intersection(coverage, ST_MakeEnvelope(-8.499,39.468,-8.435,39.499,4326)),
-                ST_MakeEnvelope(-8.442,39.475,-8.42,39.49,4326)),3763) g
-            FROM regions WHERE region_id=%s
-        ) SELECT ST_AsText(g),ST_XMin(g),ST_YMin(g),ST_XMax(g),ST_YMax(g),ST_Area(g) FROM clipped
-    """, (REGION,)).fetchone()
-
-
 def synthetic(directory, patch, defect=None, *, surface=None):
     directory.mkdir()
     tiles = []
+    spacing = STEP * (2 if NORTH > 60 else 1.5 if NORTH > 50 else 1)
+    width = round(N * STEP / spacing)
     for index in range(2):
-        tile = Tile(f"synthetic_{index}", WEST + index * N * STEP, NORTH, 0, "", N)
+        tile = Tile(f"synthetic_{index}", WEST + index * N * STEP, NORTH, 0, "", N * STEP)
         path = directory / tile.filename
         with gdal.ExceptionMgr(), osr.ExceptionMgr(), gdal.GetDriverByName("GTiff").Create(
-            str(path), N, N, 1, gdal.GDT_Float32, options=["COMPRESS=DEFLATE"]
+            str(path), width, N, 1, gdal.GDT_Float32, options=["COMPRESS=DEFLATE"]
         ) as ds:
             ds.SetSpatialRef(wgs84())
-            ds.SetGeoTransform((tile.west - STEP / 2, STEP * (2 if defect == "grid" else 1),
+            ds.SetGeoTransform((tile.west - spacing / 2, spacing * (2 if defect == "grid" else 1),
                                 0, NORTH + STEP / 2, 0, -STEP))
             band = ds.GetRasterBand(1)
             band.SetNoDataValue(-32768)
-            data = np.repeat(np.arange(N, dtype="float32")[:, None], N, axis=1) * 2
+            data = np.repeat(np.arange(N, dtype="float32")[:, None], width, axis=1) * 2
             if index == 0:
                 data[40:55, 60:75] = -32768
                 data[70:80, 60:75] = 0
             if surface is not None:
-                data = surface(index).astype("float32")
+                data = surface(index).astype("float32")[:, :width]
             if defect == "empty":
                 data[:] = -32768
             band.WriteArray(data)
         if defect == "invalid":
             path.write_bytes(b"not a tiff")
         tiles.append(replace(tile, size=path.stat().st_size, etag=hashlib.md5(path.read_bytes()).hexdigest()))
-    patch.setattr(glo30, "select_tiles", lambda conn: tiles)
-    patch.setattr(terrain, "cutline", small_mask)
+    left, bottom, right, top = Transformer.from_crs(4326, 3035, always_xy=True).transform_bounds(
+        WEST, NORTH - N * STEP, WEST + 2*N*STEP, NORTH)
+    side = 64
+    blocks = [Block(x*side*30,y*side*30,side,tuple(t.name for t in tiles))
+              for x in range(int(left//(side*30)),int(right//(side*30))+1)
+              for y in range(int(bottom//(side*30)),int(top//(side*30))+1)]
+    patch.setattr(terrain, "plan", lambda conn, area: (blocks, tiles, set()))
+    patch.setattr(terrain, "probes", lambda area: [("fixture", WEST+10*STEP, NORTH-10*STEP)])
     return tiles
 
 
@@ -79,7 +77,7 @@ def assert_queryable(settings):
     assert dem.ready and contours.ready and contours.freshness == "current"
     assert contours.active.source.parent_revision == dem.active.revision_id
     layer = dem.active.layers[0]
-    assert layer.srid == 3763 and layer.raster.nodata == NODATA and layer.raster.overviews
+    assert layer.srid == 3035 and layer.raster.nodata == NODATA and layer.raster.overviews
     assert len(dem.active.source.tile_sha256) == 2
 
     def sample(x, y):
@@ -91,22 +89,22 @@ def assert_queryable(settings):
         assert result.units == "m" and "EGM2008" in result.vertical_reference
     assert sample(67, 47).status == "nodata"
     assert sample(67, 75).elevation_m == 0
-    assert sample(220, 60).status == "nodata"
+    assert sample(220, 60).status == "ok"
     assert sample(500, 60).status == "outside_raster"
     with connect(settings) as conn:
         count, heights, valid, holes, crossings = conn.execute("""
             SELECT count(*), array_agg(DISTINCT elevation_m ORDER BY elevation_m),
-                   bool_and(ST_IsValid(geom) AND ST_SRID(geom)=3763),
-                   count(*) FILTER (WHERE ST_DWithin(geom, ST_Transform(ST_Point(%s,%s,4326),3763),60)),
-                   count(*) FILTER (WHERE elevation_m=60 AND ST_Length(geom)>4500)
-            FROM terrain.contours
-        """, (point(67, 47)["lon"], point(67, 47)["lat"])).fetchone()
+                   bool_and(ST_IsValid(geom) AND ST_SRID(geom)=3035),
+                   count(*) FILTER (WHERE ST_DWithin(geom, ST_Transform(ST_Point(%s,%s,4326),3035),60)),
+                   sum(ST_Length(geom)) FILTER (WHERE elevation_m=60)
+            FROM terrain.tile_lines JOIN terrain.revision_tiles USING(key) WHERE revision_id=%s
+        """, (point(67, 47)["lon"], point(67, 47)["lat"], contours.active.revision_id)).fetchone()
         assert count == contours.active.layers[0].records and valid and holes == 0
-        assert heights == list(range(0, 221, 20)) and crossings == 1
+        assert heights == list(range(0, 221 + 1, 20)) and crossings > 4500
         assert conn.execute("""
             SELECT 1 FROM pg_indexes WHERE schemaname='terrain' AND tablename=%s
             AND indexdef LIKE '%%USING gist%%'
-        """, (contours.active.layers[0].table.split(".")[1],)).fetchone()
+        """, ("tile_lines",)).fetchone()
 
 
 def test_manual_all_and_refresh(isolated, monkeypatch):
@@ -210,7 +208,7 @@ def test_plan_and_missing(isolated, capsys, monkeypatch):
     base = isolated.data_root / "global" / storage_key(REGION)
     assert main(COMMAND + ["dem", "--dry-run"]) == 0
     output = capsys.readouterr().out
-    assert "19 tiles, 649419096 bytes" in output and "free" in output
+    assert "22 tiles, 779467024 bytes" in output and "free" in output
     assert main(COMMAND + ["dem"]) == 1
     assert main(COMMAND + ["contours"]) == 1
     local = isolated.data_root / "tiles"
@@ -220,7 +218,7 @@ def test_plan_and_missing(isolated, capsys, monkeypatch):
     assert main(COMMAND + ["dem", "--from-local", str(local)]) == 1
     path.write_bytes(b"x" * tiles[0].size)
     assert main(COMMAND + ["dem", "--from-local", str(local)]) == 1
-    assert not list((base / "raw/elevation").iterdir())
+    assert not list((isolated.data_root / "sources/dem").rglob("*.tif"))
     dem = terrain.components(isolated)["dem"]
     assert sample_elevation(isolated.data_root, dem, **point(30, 30)).status == "not_imported"
 
@@ -239,7 +237,8 @@ def test_download_and_failed_rebuild(isolated, monkeypatch):
     assert main(COMMAND + ["dem", "--download-dem"]) == 0
     assert requests == [t.url for t in tiles]
     current = terrain.components(isolated)["dem"]
-    monkeypatch.setattr(glo30, "select_tiles", lambda conn: [replace(t, west=0) for t in tiles])
+    blocks, _, absent = terrain.plan(None, REGION)
+    monkeypatch.setattr(terrain, "plan", lambda conn, area: (blocks, [replace(t, west=0) for t in tiles], absent))
     assert main(COMMAND + ["dem", "--force"]) == 1
     after = terrain.components(isolated)["dem"]
     assert after.ready and after.state == "failed" and after.active == current.active

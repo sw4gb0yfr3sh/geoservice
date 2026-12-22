@@ -4,7 +4,6 @@ import psycopg
 from psycopg import sql
 
 from local_gis.datasets.areas import configured
-from local_gis.db.crs import metric_srid
 from local_gis.datasets.models import REGION, Layer
 from local_gis.datasets.publication import PublicationError
 
@@ -67,7 +66,7 @@ def mainland_context(conn):
         CREATE TEMP TABLE context_mask ON COMMIT DROP AS
         SELECT ST_Subdivide(ST_Transform(ST_Buffer(ST_Transform(coverage,%s),2000),4326),128) geom
         FROM regions WHERE region_id=%s
-    """, (metric_srid(), REGION,))
+    """, (3763, REGION,))
     conn.execute("CREATE INDEX ON context_mask USING gist(geom)")
     conn.execute("ANALYZE context_mask")
 

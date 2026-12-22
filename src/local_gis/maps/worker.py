@@ -16,15 +16,14 @@ from qgis.core import (
 
 from qgis.PyQt.QtNetwork import QNetworkAccessManager
 
-from local_gis.db.crs import metric_srid
-from local_gis.datasets.models import REGION
+from local_gis.db.crs import COUNTRY_CONTEXT_SRID, route_srid
 from local_gis.datasets.areas import storage_key
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.db import SchemaError, check_schema, connect
 from local_gis.enrichment.gpx import parse_track
 from local_gis.enrichment.point import LookupFailure
-from local_gis.maps.layers import check_coverage, map_layers, terrain_coverage
+from local_gis.maps.layers import route_area, map_layers, terrain_coverage
 from local_gis.maps.page import Sheet, export, fit_extent
 from local_gis.maps.schema import Style
 
@@ -37,8 +36,8 @@ def render(settings):
     with connect(settings) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         check_schema(conn)
-        region, = inventory(conn, settings.data_root, area=REGION).regions
-        warnings = check_coverage(conn, segments, region)
+        area, warnings = route_area(conn, segments)
+        region, = inventory(conn, settings.data_root, area=area).regions
         catalog = {d.component:d for d in region.datasets}
         visible = {l.id for l in style.layers if l.visible}
         required = ["osm"]
@@ -47,7 +46,7 @@ def render(settings):
         required.extend(name for name in ("contours", "hillshade") if name in visible)
         for name in required:
             if not catalog[name].ready:
-                raise LookupFailure(503, name + "_unavailable", f"Import the mainland {name} component and retry.")
+                raise LookupFailure(503, name + "_unavailable", f"Import the {area} {name} component and retry.")
         if "contours" in required:
             try:
                 style.check_contours(catalog["contours"].active.layers[0].base_interval_m)
@@ -60,27 +59,31 @@ def render(settings):
             credits.insert(0, "© OpenStreetMap contributors https://www.openstreetmap.org/copyright")
         credits.append(region.coverage.attribution)
         sheet = Sheet(style, job["title"], "   •   ".join(dict.fromkeys(credits)))
-        crs = QgsCoordinateReferenceSystem(f"EPSG:{metric_srid()}")
+        try:
+            srid = COUNTRY_CONTEXT_SRID if job.get("projection") == "country" else route_srid(segments)
+        except ValueError as exc:
+            raise LookupFailure(422, "route_extent", str(exc)) from None
+        crs = QgsCoordinateReferenceSystem(f"EPSG:{srid}")
         transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), crs,
                                            QgsCoordinateTransformContext())
         try:
             projected = [[tuple(transform.transform(QgsPointXY(*p))) for p in s] for s in segments]
         except QgsCsException:
-            raise LookupFailure(422, "route_extent", "Use points near mainland Portugal.") from None
+            raise LookupFailure(422, "route_extent", "Use a route within the supported UTM frame.") from None
         bbox, res = fit_extent(projected, style.page, sheet.frame, style.route)
         covered, = conn.execute("""SELECT ST_Covers(coverage,ST_Transform(ST_Segmentize(
             ST_MakeEnvelope(%s,%s,%s,%s,%s),5000),4326)) FROM regions WHERE region_id=%s""",
-                                (*bbox, metric_srid(), region.id)).fetchone()
+                                (*bbox, srid, region.id)).fetchone()
         if not covered:
             warnings.append("partial_frame_coverage")
         root = settings.data_root / "global" / storage_key(region.id)
         if "dem" in required:
             for n in ("dem", "hillshade"):
                 if n in required:
-                    terrain_coverage(root / catalog[n].active.layers[0].file, bbox, warnings)
-        layers, keys = map_layers(conn, style, catalog, bbox, res, sheet.family, root, warnings, settings.map_feature_limit)
+                    terrain_coverage(root / catalog[n].active.layers[0].file, bbox, warnings, srid)
+        layers, keys = map_layers(conn, style, catalog, bbox, res, sheet.family, root, warnings, settings.map_feature_limit, srid)
     export(Path("map"), job["format"], sheet, crs, projected, bbox, res, layers, keys)
-    return {"sources": sources, "warnings": list(dict.fromkeys(warnings)), "bbox": bbox, "frame": sheet.frame.toRect().getRect()}
+    return {"crs": crs.authid(), "sources": sources, "warnings": list(dict.fromkeys(warnings)), "bbox": bbox, "frame": sheet.frame.toRect().getRect()}
 
 
 def main():

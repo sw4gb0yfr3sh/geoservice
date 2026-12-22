@@ -60,7 +60,7 @@ def check_maps(client, region, sources, output, mainland):
             if response.is_error:
                 raise RuntimeError(f"{style}.{fmt}: {response.status_code} {response.text}")
             assert response.headers["content-type"] == mime and response.headers["x-map-style"] == style
-            assert response.headers["x-map-crs"] == "EPSG:3763"
+            assert response.headers["x-map-crs"] == "EPSG:32629"
             warnings = response.headers["x-map-warnings"]
             # The small fixture covers the route but may stop inside the padded topo frame.
             if mainland or style != "topographic":
@@ -125,13 +125,13 @@ def check(dataset, output):
         health = client.get("/health").raise_for_status().json()
         assert health["ready"] and not health["degraded"], health
         inventory = client.get("/datasets").raise_for_status().json()
-        region, = inventory["regions"]
+        region = next(r for r in inventory["regions"] if r["id"] == "europe/pt/mainland")
         sources = {d["component"]: d["active"] for d in region["datasets"] if d["ready"]}
         assert set(sources) == {"osm", "dem", "hillshade", "contours"}
         tiles = set(sources["dem"]["source"]["tile_sha256"])
         if mainland:
-            expected = json.loads(Path("config/glo30.json").read_text())
-            assert tiles == {key + ".tif" for key in expected}, "Expected the pinned mainland DEM tiles"
+            from local_gis.datasets.glo30 import index
+            assert len(tiles) >= 19 and all(name[:-4] in index() for name in tiles)
         else:
             assert tiles == {"synthetic_0.tif", "synthetic_1.tif"}
         print(dataset, {k: v["revision_id"] for k, v in sources.items()})

@@ -148,6 +148,7 @@ def test_existing_env_is_kept():
 
 @pytest.mark.parametrize("busy", [
     {"docker compose top": IMPORT},
+    {"docker compose top": "python -m local_gis.cli datasets terrain-selection europe/me --apply"},
     {"docker compose top": "python -m local_gis.cli datasets osm-selection europe/me --apply"},
     {"docker ps": '"/sbin/docker-init -- python -m local_gis.cli datasets import x"'},
     {"docker compose top": "python -m local_gis.cli backup /data/backups/x"},

@@ -14,7 +14,7 @@ from psycopg import sql
 from local_gis.datasets.areas import LEGACY_MAINLAND, storage_key
 from local_gis.datasets.catalog import inventory
 from local_gis.datasets.freshness import CHECK_LOCK
-from local_gis.datasets.models import REGION, Layer, Source
+from local_gis.datasets.models import REGION, Inventory, Layer, Source
 from local_gis.datasets.storage import layout
 from local_gis.db import check_schema, connect
 from local_gis.db.migrate import migrate
@@ -75,10 +75,13 @@ def backup(settings, destination):
                 files.update({Path(name): checksum for name,checksum in expected.items()})
             else:
                 for name in src.files:
-                    files[base / name] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
+                    relative = Path(name) if name.startswith("sources/dem/") else base / name
+                    files[relative] = src.tile_sha256.get(Path(name).name) if component == "dem" else src.sha256
             for record in layers:
                 layer = Layer.model_validate(record)
                 if layer.file:
+                    if layer.raster:
+                        files.update({Path(t.file): t.sha256 for t in layer.raster.tiles})
                     files[base / layer.file] = layer.raster.sha256 if layer.raster else None
         snapshot = inventory(conn, data)
         try:
@@ -127,7 +130,7 @@ def restore(settings, bundle, database, data_root):
         for name, checksum in hashes.items():
             path = bundle / name
             if name not in ("database.dump", str(MIRROR)) and not re.fullmatch(
-                r"sources/osm/[a-z0-9-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", name
+                r"(?:sources/osm/[a-z0-9-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*|sources/dem/glo30/[a-f0-9]{32}/[a-zA-Z0-9_-]+\.tif|derived/(?:dem|hillshade)/3035/[a-f0-9]{64}\.tif)", name
             ) and not re.fullmatch(
                 r"global/[a-z]+/(?:[a-z]{2}|portugal)(?:/[a-z0-9-]+)?/(?:raw|derived)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*", name
             ):
@@ -163,6 +166,13 @@ def restore(settings, bundle, database, data_root):
     with connect(target) as conn:
         check_schema(conn)
         restored = inventory(conn, data_root).model_dump(mode="json")
-    if restored != expected:
+    if restored != Inventory.model_validate(expected).model_dump(mode="json"):
         raise RuntimeError("Restored inventory differs from the backup. Inspect targets before switching service.")
+    # Recreate resumable cache descriptors from authoritative restored revisions.
+    # The bundle already verified the TIFF digests, including superseded revisions.
+    with connect(target) as conn:
+        for (record,) in conn.execute("""SELECT layer FROM dataset_revisions,
+                jsonb_array_elements(layers) layer WHERE state='ready' AND layer->'raster' ? 'tiles'"""):
+            for tile in Layer.model_validate(record).raster.tiles:
+                (data_root / tile.file).with_suffix(".json").write_text(tile.model_dump_json())
     print(f"Restore verified. Database {database} and new geographic root are ready for inspection.")

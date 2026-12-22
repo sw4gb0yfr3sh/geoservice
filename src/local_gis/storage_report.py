@@ -49,10 +49,27 @@ def file_usage(root):
     return sizes
 
 
+def database_disk(conn):
+    # Fixed operator-only probes inside the DB mount namespace.
+    conn.execute("CREATE TEMP TABLE filesystem_free(bytes bigint) ON COMMIT DROP")
+    conn.execute("""COPY filesystem_free FROM PROGRAM 'df -B1 --output=avail "$PGDATA" | tail -1'""")
+    conn.execute("CREATE TEMP TABLE database_device(device bigint) ON COMMIT DROP")
+    conn.execute("""COPY database_device FROM PROGRAM 'stat -c %d "$PGDATA"'""")
+    return conn.execute("SELECT bytes,device FROM filesystem_free,database_device").fetchone()
+
+
 def check_capacity(settings, artifacts, database):
     operator = load_operator()
     if shutil.disk_usage(settings.data_root).free < artifacts + operator.free_space_reserve_gib * GIB:
         raise RuntimeError("Insufficient DATA_ROOT free space including the configured reserve. Check the storage report.")
+    if database:
+        with connect(settings) as conn:
+            db_free, device = database_disk(conn)
+        required = database + operator.free_space_reserve_gib * GIB
+        if settings.data_root.stat().st_dev == device:
+            required += artifacts
+        if required > db_free:
+            raise RuntimeError("Insufficient database disk space including the configured reserve.")
     if operator.live_budget_gib is not None:
         with connect(settings) as conn:
             used = conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]

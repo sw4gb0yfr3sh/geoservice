@@ -36,4 +36,4 @@ def test_download_failure_is_atomic(tmp_path, monkeypatch, payload):
     with httpx.Client(transport=httpx.MockTransport(serve)) as client, pytest.raises(PublicationError):
         glo30.acquire([tile], tmp_path, tmp_path, client, "a" * 64)
     assert len(calls) == (3 if payload is None else 1)
-    assert not list(tmp_path.iterdir())
+    assert not any(f.is_file() for f in tmp_path.rglob("*"))

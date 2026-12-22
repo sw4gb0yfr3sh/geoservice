@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
-from local_gis.datasets.areas import LEGACY_MAINLAND, canonical_id, storage_key
+from local_gis.datasets.areas import canonical_id, storage_key
 from local_gis.datasets.models import REGION, Region
 from local_gis.datasets.region import load_region, validate_region
 from local_gis.datasets.storage import sync_manifest
@@ -34,12 +34,17 @@ def display(region: Region, *, detail: bool) -> None:
             print(f"  {source.provider} {source.version} ({source.source_bytes} bytes), {source.license}")
             print(f"  {source.attribution}  SHA-256 {source.sha256}")
             print(f"  Source date {source.source_date or '-'}  {' '.join(source.urls)}")
+            for name in source.absent_at_source:
+                print(f"  absent_at_source {name}")
             for path in source.files:
                 print(f"  Source file {path}")
             for layer in active.layers:
                 print(f"  {layer.name}  {layer.table or layer.file}  EPSG:{layer.srid}  "
                       f"records={layer.records if layer.records is not None else '-'} "
                       f"bytes={layer.size_bytes if layer.size_bytes is not None else '-'}")
+                if layer.raster and layer.raster.tiles:
+                    tiles = layer.raster.tiles
+                    print(f"  {len(tiles)} shared tiles, {sum(t.size_bytes for t in tiles)} bytes plus the VRT")
                 if layer.processing:
                     print(f"  {layer.processing}")
                 if source.parent_revision:
@@ -79,13 +84,19 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--refresh-index", action="store_true")
     selection.add_argument("--replace-shared", action="store_true", help="retire omitted overlapping OSM members")
     selection.add_argument("--force", action="store_true", help="build a new revision from verified cached inputs")
+    terrain_selection = datasets.add_parser("terrain-selection", help="plan or publish terrain for installed area masks")
+    terrain_selection.add_argument("areas", nargs="*", type=canonical_id, help="defaults to selected_areas")
+    mode = terrain_selection.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="offline plan (default)")
+    mode.add_argument("--apply", action="store_true", help="acquire missing source tiles and publish each area")
+    terrain_selection.add_argument("--interval-m", type=int, help="base contour interval in metres")
     datasets.add_parser("list").add_argument("--json", action="store_true")
     datasets.add_parser("status").add_argument("region", type=canonical_id)
     datasets.add_parser("check-updates", help="explicit metadata-only source check").add_argument("region", type=canonical_id)
     datasets.add_parser("sync", help="refresh the manifest from PostGIS")
     importer = datasets.add_parser("import", help="publish OSM, local terrain or both")
-    importer.add_argument("region", choices=[REGION, LEGACY_MAINLAND])
-    importer.add_argument("--component", required=True, choices=["osm", "dem", "contours", "hillshade", "all"])
+    importer.add_argument("region", type=canonical_id)
+    importer.add_argument("--component", required=True, choices=["osm", "dem", "contours", "hillshade", "terrain", "all"])
     importer.add_argument("--from-local", type=Path, help="PBF for osm/all, GLO-30 directory for dem")
     importer.add_argument("--sha256", help="expected SHA-256 for a local PBF")
     acquire = importer.add_mutually_exclusive_group()
@@ -142,6 +153,17 @@ def main(argv: list[str] | None = None) -> int:
             check_live(args.new_data_root)
             restore(settings, args.bundle, args.new_database, args.new_data_root)
             return 0
+        if args.action == "terrain-selection":
+            from local_gis.datasets.terrain import import_terrain
+            from local_gis.operator_config import load_operator
+            operator = load_operator()
+            areas = list(dict.fromkeys(args.areas or operator.selected_areas))
+            interval = operator.default_contour_interval_m if args.interval_m is None else args.interval_m
+            if not areas or not 1 <= interval <= 1000:
+                parser.error("Choose installed areas and an interval from 1 to 1000 metres.")
+            for area in areas:
+                import_terrain(settings, "terrain", None, args.apply, interval, not args.apply, False, area=area)
+            return 0
         if args.action == "osm-selection":
             from local_gis.datasets.osm_selection import execute
             try:
@@ -156,16 +178,18 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--sha256 requires a local PBF with osm or all")
             if args.from_local and component in ("hillshade", "contours"):
                 parser.error("Derived terrain uses the active DEM. Omit --from-local.")
-            if (args.dem_dir or args.download_dem) and component not in ("dem", "all"):
+            if (args.dem_dir or args.download_dem) and component not in ("dem", "terrain", "all"):
                 parser.error("Use --dem-dir or --download-dem only with dem or all")
-            if component == "dem" and args.from_local:
+            if component in ("dem", "terrain") and args.from_local:
                 if args.dem_dir or args.download_dem:
                     parser.error("Choose only one DEM input")
                 args.dem_dir = args.from_local
             if args.interval_m is not None and (
-                component not in ("all", "contours") or not 1 <= args.interval_m <= 1000
+                component not in ("all", "terrain", "contours") or not 1 <= args.interval_m <= 1000
             ):
                 parser.error("--interval-m requires contours or all and an integer from 1 to 1000")
+            if component in ("osm", "all") and args.region != REGION:
+                parser.error("Use osm-selection for country OSM, then --component terrain.")
             if component == "osm":
                 from local_gis.datasets.osm import import_osm
                 import_osm(settings, args.from_local, args.sha256, args.dry_run, args.force)
@@ -174,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
                 from local_gis.operator_config import load_operator
                 import_terrain(settings, component, args.dem_dir, args.download_dem,
                                args.interval_m or load_operator().default_contour_interval_m, args.dry_run, args.force,
-                               local_pbf=args.from_local if component == "all" else None, expected=args.sha256)
+                               area=args.region, local_pbf=args.from_local if component == "all" else None, expected=args.sha256)
             return 0
         with connect(settings) as conn:
             check_schema(conn)

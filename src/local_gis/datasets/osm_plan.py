@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from local_gis.db import connect
-from local_gis.storage_report import GIB, file_usage
+from local_gis.storage_report import GIB, database_disk, file_usage
 
 # Measured published mainland revision, including its GiST and secondary indexes.
 PT_PBF, PT_TABLES, PT_SECONDS = 431410688, 2177187840, 205.165164
@@ -102,13 +102,7 @@ def estimate(root, areas, extracts, config, db_used, db_free, data_used, data_fr
 def plan(settings, areas, extracts, config):
     with connect(settings) as conn:
         used = conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]
-        # Fixed operator-only probe inside the DB mount namespace. No caller-supplied command or path.
-        conn.execute("CREATE TEMP TABLE filesystem_free(bytes bigint)")
-        conn.execute("""COPY filesystem_free FROM PROGRAM 'df -B1 --output=avail "$PGDATA" | tail -1'""")
-        conn.execute("CREATE TEMP TABLE database_device(device bigint)")
-        conn.execute("""COPY database_device FROM PROGRAM 'stat -c %d "$PGDATA"'""")
-        device = conn.execute("SELECT device FROM database_device").fetchone()[0]
-        free = conn.execute("SELECT bytes FROM filesystem_free").fetchone()[0]
+        free, device = database_disk(conn)
     return estimate(
         settings.data_root,
         areas,

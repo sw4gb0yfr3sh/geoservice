@@ -57,3 +57,5 @@ logs/
 !tests/fixtures/*.osm.xml
 
 /geoservice.yaml
+
+!config/glo30.json.gz

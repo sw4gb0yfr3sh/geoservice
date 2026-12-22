@@ -101,7 +101,11 @@ def test_budget_includes_database_and_artifacts(tmp_path, monkeypatch):
     monkeypatch.setattr(storage_report, "load_operator",
                         lambda: SimpleNamespace(free_space_reserve_gib=0, live_budget_gib=1))
     monkeypatch.setattr(storage_report, "connect", database)
+    monkeypatch.setattr(storage_report, "database_disk", lambda conn: (4 * 1024**3, tmp_path.stat().st_dev))
     settings = SimpleNamespace(data_root=tmp_path)
     check_capacity(settings, 0, 1024**3 - 1024)
     with pytest.raises(RuntimeError, match="live_budget_gib"):
         check_capacity(settings, 1, 1024**3 - 1024)
+    monkeypatch.setattr(storage_report, "database_disk", lambda conn: (100, tmp_path.stat().st_dev))
+    with pytest.raises(RuntimeError, match="database disk space"):
+        check_capacity(settings, 60, 50)

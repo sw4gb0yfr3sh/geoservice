@@ -84,10 +84,6 @@ def import_test_terrain(monkeypatch, tmp_path):
     monkeypatch.setattr(fixture, "NORTH", 38.74)
     local = tmp_path / "tiles"
     fixture.synthetic(local, monkeypatch, surface=landscape)
-    def mask(conn):
-        return conn.execute("""SELECT ST_AsText(g), ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g), ST_Area(g)
-            FROM (SELECT ST_Transform(ST_MakeEnvelope(-9.169,38.708,-9.105,38.739,4326),3763) g) m""").fetchone()
-    monkeypatch.setattr(terrain, "cutline", mask)
     assert main(fixture.COMMAND + ["dem", "--dem-dir", str(local)]) == 0
     assert main(fixture.COMMAND + ["contours"]) == 0
     assert main(fixture.COMMAND + ["hillshade"]) == 0
@@ -117,7 +113,7 @@ def test_maps(isolated, monkeypatch, tmp_path):
         media = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
         assert response.headers["content-type"] == media[fmt]
         assert response.headers["content-disposition"] == f'attachment; filename="route-{style}.{fmt}"'
-        assert response.headers["X-Map-CRS"] == "EPSG:3763"
+        assert response.headers["X-Map-CRS"] == "EPSG:32629"
         assert json.loads(response.headers["X-Map-Sources"])["osm"] > 0
         assert response.headers["cache-control"] == "no-store"
         path = previews / f"{style}{suffix}.{fmt}"
@@ -127,7 +123,7 @@ def test_maps(isolated, monkeypatch, tmp_path):
             left, top, w, h = map(int, response.headers["X-Map-Frame"].split(","))
             res = (xmax - xmin) / w
             assert res == pytest.approx((ymax - ymin) / h, abs=.00001)
-            project = Transformer.from_crs(4326, 3763, always_xy=True)
+            project = Transformer.from_crs(4326, 32629, always_xy=True)
             def pixel(lon, lat):
                 x, y = project.transform(lon, lat)
                 return round(left + (x - xmin) / res), round(top + (ymax - y) / res)

@@ -1,4 +1,4 @@
-# Local GIS · mainland Portugal
+# Local GIS · European country selections
 
 A self-hosted geographic backend for two independent clients. An EXIF/IPTC/XMP client sends coordinates or capture timestamps and receives GPS, elevation and place suggestions. A map client sends a GPX track and receives a finished PNG, SVG or PDF. The service runs on WSL2 and Docker Compose. Geographic requests use locally published data.
 
@@ -18,7 +18,7 @@ Windows client → localhost:8000 → FastAPI (gis)
                                       ↑ local styles, vectors and terrain
 ```
 
-A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. The current import and map tools remain scoped to mainland Portugal. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
+A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. OSM, tiled terrain and route maps are verified on mainland Portugal and Montenegro. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
 
 ## Start from Windows
 
@@ -89,7 +89,7 @@ bash tests/acceptance/fixture.sh
 
 Open `after/four-presets.jpg` in that directory for an overview or inspect the original `.png`, `.svg` and `.pdf` files for labels and print credits. This is a fictional landscape near Lisbon. For real geography use the import instructions below. The separate [mainland acceptance procedure](docs/full-data-acceptance.md) includes the dry run, manual or provider download, real location probes, offline rerun and cutover checks.
 
-On the WSL2 x86-64 release run the fixture occupied 180 KiB under `/data/global` and 17,462,963 bytes in PostgreSQL. Individual exports took 1.38–1.80 s. The GIS container reached 267 MiB after restart and rendering, excluding the database, Docker VM and build. For a full import, size the WSL filesystem and Docker virtual disk using the component dry runs below. Nationwide peak RAM and import time remain unmeasured.
+On the WSL2 x86-64 release run the fixture occupied 180 KiB under `/data/global` and 17,462,963 bytes in PostgreSQL. Individual exports took 1.38–1.80 s. The GIS container reached 267 MiB after restart and rendering, excluding the database, Docker VM and build. For a full import, size the WSL filesystem and Docker virtual disk using the component dry runs below. The implementation status records the measured national terrain builds.
 
 ## Inspect coverage and inventory
 
@@ -120,7 +120,7 @@ docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe
 docker compose exec -T gis python -m local_gis.cli datasets status europe/me
 ```
 
-A disjoint selection can coexist with mainland Portugal. Point and timestamp clients use the published area masks automatically. Country imports provide OSM and indexed overview tables. Terrain generation and map rendering still use the mainland workflow. See [selection, recovery and planning estimates](docs/data-sources.md#european-osm-selections).
+A disjoint selection can coexist with mainland Portugal. Point and timestamp clients use the published area masks automatically. Country imports provide OSM and indexed overview tables. Run the terrain selection for those same installed masks to enable topographic maps. See [selection, recovery and planning estimates](docs/data-sources.md#european-osm-selections).
 
 ## Import mainland OpenStreetMap
 
@@ -137,7 +137,7 @@ docker compose exec -T gis python -m local_gis.cli datasets import europe/portug
 docker compose exec -T db df -h /var/lib/postgresql/data
 ```
 
-The 2026-12-19 snapshot was 431,410,688 bytes. Allow roughly 1.4 GiB of extra geographic storage and 27 GiB of extra database space for that snapshot. These are planning estimates. Check available host space as well as Docker's virtual disk. The working OSM-only database measured 2,195,347,123 bytes and the geographic tree 412 MiB. Peak import space and nationwide terrain remain unmeasured.
+The 2026-12-19 snapshot was 431,410,688 bytes. Allow roughly 1.4 GiB of extra geographic storage and 27 GiB of extra database space for that snapshot. These are planning estimates. Check available host space as well as Docker's virtual disk. The working OSM-only database measured 2,195,347,123 bytes and the geographic tree 412 MiB. Terrain measurements appear in the implementation status.
 
 **The next command authorizes the full PBF download and local processing.** Run it manually only when ready.
 
@@ -160,31 +160,22 @@ Append `--sha256` followed by the expected 64 hexadecimal digits to verify a loc
 
 [Copernicus GLO-30 Public on AWS](https://registry.opendata.aws/copernicus-dem/) supplies the 2021 surface model under the free WorldDEM-30 licence. The importer accepts the original public COGs. These elevations include vegetation and buildings. Keep GPX heights separate. Read the [source, licence and tile instructions](docs/data-sources.md#copernicus-glo-30) and [maintenance guide](docs/maintenance.md) before importing.
 
-Plan first. The DEM plan is offline and prints the exact 19 tile URLs, individual sizes, presence and free space. Allow about 2.05 GB for DEM files including the 649,419,096 source bytes on an empty root. Contour staging and the database require additional space. These figures are estimates. Full mainland validation is pending.
+The offline plan lists source URLs, sizes, cache presence, missing provider cells and the projected tile count. Use the same command for any installed area mask. The mainland alias remains accepted. For Portugal, the importer reads matching V1 source TIFFs from their original directory and fetches the extra cells needed around the projected cores when authorized.
 
 ```bash
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component dem --dry-run
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component contours --dry-run
-docker compose exec -T db df -h /var/lib/postgresql/data
+docker compose exec -T gis python -m local_gis.cli datasets terrain-selection europe/pt/mainland europe/me --dry-run
+docker compose exec -T gis python -m local_gis.cli datasets terrain-selection europe/pt/mainland europe/me --apply
+docker compose exec -T gis python -m local_gis.cli datasets status europe/me
 ```
 
-For offline use, download the listed TIFFs manually and put the files directly in `DATA_ROOT/global/europe/portugal/mainland/raw/elevation/`. Preserve each basename. The first command below also accepts `--from-local /data/incoming` to copy the files from a different directory inside the bind mount. To authorize downloading missing files directly from AWS instead, append `--download-dem` to the DEM command.
+With no area arguments, `terrain-selection` uses `selected_areas` in the operator config. Each area publishes its DEM, contours and hillshade together after validation. The same verified tiles and contours can serve neighbouring areas. All source and derived data stay local after import. For a single area, these commands use supplied files and regenerate contours respectively.
 
 ```bash
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component dem
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component contours --interval-m 20
-# Optional shaded relief
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component hillshade
-docker compose exec -T gis python -m local_gis.cli datasets status europe/portugal/mainland
+docker compose exec -T gis python -m local_gis.cli datasets import europe/me --component terrain --dem-dir /data/incoming
+docker compose exec -T gis python -m local_gis.cli datasets import europe/me --component contours --interval-m 20
 ```
 
-For a single offline run, use this command with the PBF and tiles already in place. Remove `--dry-run` to publish OSM, DEM and then contours. Each component commits separately. After a failure, resolve the reported problem and rerun. Matching revisions are reused. Optional hillshade has its own command.
-
-```bash
-docker compose exec -T gis python -m local_gis.cli datasets import europe/portugal/mainland --component all --from-local /data/global/europe/portugal/mainland/raw/osm/portugal.osm.pbf --dem-dir /data/global/europe/portugal/mainland/raw/elevation --dry-run
-```
-
-For a **network-enabled bulk import**, use `--component all --download-dem` without local paths. Omitting the PBF path authorizes Geofabrik acquisition. Adding `--dry-run` limits network access to OSM metadata. No regular service request downloads terrain.
+Use `--component terrain --download-dem` to upgrade an existing installation or acquire missing files for a single area. The default 20 m contour base comes from the operator config. Independent `dem`, `hillshade` and `contours` operations remain available. On a tiled installation an independent DEM refresh can make older derivatives unavailable until regenerated. The grouped terrain command keeps the prior set usable through the switch. [Measured imports and verification](docs/implementation-status.md) · [Tile index, sampling and attribution](docs/data-sources.md#copernicus-glo-30)
 
 Required notice for modified GLO-30 products, in addition to the DGT credit above
 

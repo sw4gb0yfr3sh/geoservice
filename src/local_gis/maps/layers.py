@@ -2,6 +2,8 @@
 
 import json
 import math
+from pathlib import Path
+from xml.etree import ElementTree
 from itertools import groupby
 
 from osgeo import gdal
@@ -14,22 +16,27 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor, QFont
 
-from local_gis.db.crs import metric_srid
+from pyproj import Transformer
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import Areas, Contours, Dot, Fill, Hillshade, Points
 
 
-def check_coverage(conn, segments, region):
+def route_area(conn, segments):
     unique_segments = ([point for point, _ in groupby(segment)] for segment in segments)
     geometries = [{"type": "Point", "coordinates": s[0]} if len(s) == 1 else
                   {"type": "LineString", "coordinates": s} for s in unique_segments]
-    inside, intersects = conn.execute("""
-        SELECT ST_Covers(coverage,g), ST_Intersects(coverage,g) FROM regions,
-        (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s),4326) g) route WHERE region_id=%s
-    """, (json.dumps({"type": "GeometryCollection", "geometries": geometries}), region.id)).fetchone()
-    if not intersects:
-        raise LookupFailure(422, "outside_coverage", "Supply a track intersecting mainland Portugal.")
-    return [] if inside else ["partial_track_coverage"]
+    row = conn.execute("""
+        WITH route AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s),4326) g)
+        SELECT region_id, ST_Covers(coverage,g) inside FROM regions, route
+        WHERE ST_Intersects(coverage,g)
+        ORDER BY EXISTS (SELECT FROM revision_areas m WHERE m.region_id=regions.region_id
+                         AND m.component='osm' AND m.published) DESC,
+                 inside DESC, ST_Covers(coverage,ST_Point(%s,%s,4326)) DESC,
+                 ST_Area(coverage::geography),region_id LIMIT 1
+    """, (json.dumps({"type": "GeometryCollection", "geometries": geometries}), *segments[0][0])).fetchone()
+    if not row:
+        raise LookupFailure(422, "outside_coverage", "Supply a track intersecting an installed area.")
+    return row[0], [] if row[1] else ["partial_track_coverage"]
 
 
 def symbol(pen):
@@ -79,17 +86,19 @@ def labels(layer, theme, family, opacity, priority, repeat_mm=None):
     layer.setLabelsEnabled(True)
 
 
-def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scale, tier=None):
+def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scale, tier=None, *, srid, source_srid):
     contour = isinstance(spec, Contours)
     kind = 1 if isinstance(spec, Points) else 3 if isinstance(spec, Areas) else 2
     geometry = {1: "MultiPoint", 2: "MultiLineString", 3: "MultiPolygon"}[kind]
-    layer = QgsVectorLayer(f"{geometry}?crs=epsg:{metric_srid()}&field=class:string&field=caption:string",
+    layer = QgsVectorLayer(f"{geometry}?crs=epsg:{srid}&field=class:string&field=caption:string",
                            spec.id if not tier else tier, "memory")
     provider = layer.dataProvider()
-    params = {"srid": metric_srid(), "box": list(bbox), "tolerance": tolerance, "limit": budget + 1,
+    params = {"srid": srid, "box": list(bbox), "tolerance": tolerance, "limit": budget + 1,
               "dim": kind, "field": style.label_theme.field}
     # Enlarge query window slightly to keep clipped polygon outlines outside the printed frame.
     box = sql.SQL("ST_Expand(ST_MakeEnvelope((b)[1],(b)[2],(b)[3],(b)[4],%(srid)s),%(tolerance)s*60)")
+    box = sql.SQL("ST_Envelope(ST_Transform(ST_Segmentize({},5000),%(source_srid)s))").format(box)
+    params["source_srid"] = source_srid
     if contour:
         pen = getattr(spec, tier)
         cls, caption = sql.SQL("''"), sql.SQL("elevation_m::text || ' m'")
@@ -101,7 +110,6 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
         if pen.labels and scale <= pen.max_scale_denominator:
             labels(layer, style.label_theme, family, spec.opacity, 5, pen.repeat_mm)
     else:
-        box = sql.SQL("ST_Envelope(ST_Transform(ST_Segmentize({},5000),4326))").format(box)
         cls = sql.Identifier("admin_level" if spec.id == "admin" else "class")
         caption = sql.SQL("coalesce(nullif(tags->>%(field)s,''),name)")
         expr = sql.SQL("ST_Boundary(geom)" if spec.id == "admin" else
@@ -144,10 +152,12 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
     return layer, count
 
 
-def terrain_coverage(path, bbox, warnings):
-    with gdal.ExceptionMgr(), gdal.OpenEx(str(path), gdal.OF_RASTER, allowed_drivers=["GTiff"]) as dataset:
+def terrain_coverage(path, bbox, warnings, srid):
+    with gdal.ExceptionMgr(), gdal.OpenEx(str(path), gdal.OF_RASTER, allowed_drivers=["GTiff", "VRT"]) as dataset:
         x, dx, _, y, _, dy = dataset.GetGeoTransform()
-        left, bottom, right, top = bbox
+        left, bottom, right, top = Transformer.from_crs(
+            srid, dataset.GetSpatialRef().GetAuthorityCode(None), always_xy=True
+        ).transform_bounds(*bbox)
         col, row = math.floor((left - x) / dx), math.floor((top - y) / dy)
         end, last = math.ceil((right - x) / dx), math.ceil((bottom - y) / dy)
         x0, y0 = max(0, col), max(0, row)
@@ -162,7 +172,7 @@ def terrain_coverage(path, bbox, warnings):
             warnings.append("partial_terrain")
 
 
-def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings, limit):
+def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings, limit, srid):
     layers, keys = [], []
     tables = {layer.name: layer.table for layer in catalog["osm"].active.layers}
     scale = metre_per_px * style.page.dpi / .0254
@@ -171,6 +181,16 @@ def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings,
             continue
         if isinstance(spec, Hillshade):
             path = root / catalog["hillshade"].active.layers[0].file
+            if path.suffix == ".vrt":
+                # QGIS asks GDAL to cache display statistics. A VRT can persist
+                # those into its XML even when opened for reading. Give each job
+                # a private VRT with the same trusted source tiles.
+                vrt = ElementTree.parse(path)
+                for filename in vrt.iter("SourceFilename"):
+                    filename.text = str((path.parent / filename.text).resolve())
+                    filename.set("relativeToVRT", "0")
+                path = Path.cwd() / "hillshade.vrt"
+                vrt.write(path, encoding="utf-8")
             raster = QgsRasterLayer(str(path), "Hillshade", "gdal")
             if not raster.isValid():
                 raise LookupFailure(503, "hillshade_unavailable", "Reimport the local hillshade.")
@@ -191,7 +211,8 @@ def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings,
             table, tiers = tables[name], [None]
         for tier in tiers:
             layer, count = vector_layer(conn, table, spec, bbox, metre_per_px * .25, limit,
-                                        style, family, scale, tier)
+                                        style, family, scale, tier, srid=srid,
+                                        source_srid=catalog["contours"].active.layers[0].srid if tier else 4326)
             limit -= count
             if count:
                 layers.append(layer)
