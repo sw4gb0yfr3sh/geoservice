@@ -19,6 +19,10 @@ from local_gis.maps.styles import StyleError, load_style
 from local_gis.db import SchemaError, check_schema, connect
 
 
+def selection_area(value):
+    return value if value == "europe" else canonical_id(value)
+
+
 def display(region: Region, *, detail: bool) -> None:
     print(f"{region.name} ({region.id})  DATA_ROOT/{region.storage}")
     print(f"{'Component':<11} {'Last state':<11} {'Usable':<7} {'Revision':<10} {'Freshness':<17} Imported UTC")
@@ -97,11 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--force", action="store_true", help="build a new revision from verified cached inputs")
     datasets.add_parser("build-overview", help="add indexed overview layers to a legacy OSM revision offline").add_argument("region", type=canonical_id)
     pipeline = datasets.add_parser("import-selection", help="publish OSM then terrain for a confirmed selection")
-    pipeline.add_argument("areas", nargs="+", type=lambda value: value if value == "europe" else canonical_id(value))
+    pipeline.add_argument("areas", nargs="+", type=selection_area)
     pipeline.add_argument("--apply", action="store_true", required=True)
     pipeline.add_argument("--interval-m", type=int, required=True, choices=range(1, 1001), metavar="METRES")
     terrain_selection = datasets.add_parser("terrain-selection", help="plan or publish terrain for installed area masks")
-    terrain_selection.add_argument("areas", nargs="*", type=canonical_id, help="defaults to selected_areas")
+    terrain_selection.add_argument("areas", nargs="*", type=selection_area, help="defaults to selected_areas")
     mode = terrain_selection.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="offline plan (default)")
     mode.add_argument("--apply", action="store_true", help="acquire missing source tiles and publish each area")

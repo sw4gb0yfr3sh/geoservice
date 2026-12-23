@@ -262,7 +262,7 @@ def test_new_country_terrain_plan_before_publication(isolated, capsys):
         "properties": {"id": "czech-republic", "parent": "europe", "iso3166-1:alpha2": ["CZ"]},
         "geometry": outline,
     }]}))
-    assert main(["datasets", "terrain-selection", "europe/cz", "--dry-run"]) == 0
+    assert main(["datasets", "terrain-selection", "europe", "--dry-run"]) == 0
     report = capsys.readouterr().out
     assert "provisional footprint" in report and "dem=generate contours=generate hillshade=generate" in report
     assert "Estimated additional final" in report
