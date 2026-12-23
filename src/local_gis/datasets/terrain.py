@@ -136,7 +136,7 @@ def derived(settings, area, base, component, interval, force, transaction):
     )
 
 
-def planned_cores(conn, root, blocks, tiles, interval, component):
+def planned_cores(conn, root, blocks, tiles, interval, component, *, verbose):
     """Reuse candidates from immutable source identities. Apply verifies the actual TIFF checksums."""
     known = {}
     inputs = {glo30.source_path(t).as_posix() for t in tiles}
@@ -160,7 +160,7 @@ def planned_cores(conn, root, blocks, tiles, interval, component):
         ([contour_key(tile, interval) for tile in cached.values()],),
     )}
     products = ("dem", "contours", "hillshade") if component in ("all", "terrain") else (component,)
-    counts = dict.fromkeys(products, 0)
+    pixels = dict.fromkeys(products, 0)
     for block in blocks:
         tile = cached.get(block)
         existing = {
@@ -170,10 +170,12 @@ def planned_cores(conn, root, blocks, tiles, interval, component):
         }
         actions = []
         for product in products:
-            counts[product] += int(not existing[product])
+            if not existing[product]:
+                pixels[product] += block.pixels**2
             actions.append(f"{product}={'verify_reuse' if existing[product] else 'generate'}")
-        print(f"core {block.x},{block.y} " + " ".join(actions))
-    return counts
+        if verbose:
+            print(f"core {block.x},{block.y} " + " ".join(actions))
+    return pixels
 
 
 def import_terrain(
@@ -204,14 +206,20 @@ def import_terrain(
         else:
             blocks, tiles, absent = plan(conn, area)
         coverage = region[0] if region else None
-    pixels = sum(b.pixels**2 for b in blocks)
+        pixels = planned_cores(conn, root, blocks, tiles, interval, component, verbose=dry_run)
     need_dem = component in ("all", "terrain", "dem")
-    need_lines = component in ("all", "terrain", "contours")
     missing = [t for t in tiles if not (root / glo30.source_path(t)).is_file()]
     raw_bytes = sum(t.size for t in missing) if need_dem else 0
-    check_capacity(
-        settings, raw_bytes + pixels * 12, int(pixels * 48 * max(1, 20 / interval)) if need_lines else 0
-    )
+    measured = calibration()
+    fractions = {k: v / (SIDE**2 * measured["grid_cores"]) for k, v in pixels.items()}
+    if "contours" in fractions:
+        fractions["contours"] *= measured["interval_m"] / interval
+    additions = {k: n * measured[k + "_bytes"] for k, n in fractions.items()}
+    file_peak = raw_bytes + round(2 * (additions.get("dem", 0) + additions.get("hillshade", 0)))
+    # Variability in relief and indexing, one core's temporary files and WAL.
+    file_peak += (64 if any(pixels.values()) else 1) << 20
+    db_peak = round(3 * additions["contours"]) + (256 << 20) if pixels.get("contours") else 1 << 20
+    check_capacity(settings, file_peak, db_peak)
     print(
         f"{area}: {len(tiles)} tiles, {sum(t.size for t in tiles)} bytes; {len(blocks)} grid cores; "
         f"{raw_bytes} uncached source bytes; {shutil.disk_usage(root).free} bytes free."
@@ -221,19 +229,10 @@ def import_terrain(
     if dry_run:
         for t in tiles:
             print("acquire" if t in missing else "reuse", t.size, t.url)
-        with connect(settings) as conn:
-            counts = planned_cores(conn, root, blocks, tiles, interval, component)
-        measured = calibration()
-        # Fixture grids can have fewer pixels than a production core.
-        core_fraction = pixels / (len(blocks) * SIDE**2) if blocks else 0
-        fractions = {k: v * core_fraction / measured["grid_cores"] for k, v in counts.items()}
-        if "contours" in fractions:
-            fractions["contours"] *= measured["interval_m"] / interval
-        final = raw_bytes + sum(n * measured[k + "_bytes"] for k, n in fractions.items())
         seconds = sum(n * measured[k + "_seconds"] for k, n in fractions.items())
+        final = raw_bytes + sum(additions.values())
         print(f"Estimated additional final {round(final)} bytes, build {round(seconds)} s excluding transfer; "
-              f"conservative disk check allows {raw_bytes + pixels * 12} file bytes and "
-              f"{int(pixels * 48 * max(1, 20 / interval)) if need_lines else 0} database bytes.")
+              f"disk check allows {file_peak} file bytes and {db_peak} database bytes.")
     if component == "all":
         from local_gis.datasets.osm import import_osm
 

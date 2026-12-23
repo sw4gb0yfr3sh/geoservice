@@ -249,3 +249,22 @@ def test_download_and_failed_rebuild(isolated, monkeypatch):
     assert main(COMMAND + ["dem", "--force"]) == 1
     after = terrain.components(isolated)["dem"]
     assert after.ready and after.state == "failed" and after.active == current.active
+
+
+def test_new_country_terrain_plan_before_publication(isolated, capsys):
+    outline = {
+        "type": "Polygon",
+        "coordinates": [[[14.4, 50.0], [14.5, 50.0], [14.5, 50.1], [14.4, 50.1], [14.4, 50.0]]],
+    }
+    folder = isolated.data_root / "sources/osm"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index-v1.json").write_text(json.dumps({"features": [{
+        "properties": {"id": "czech-republic", "parent": "europe", "iso3166-1:alpha2": ["CZ"]},
+        "geometry": outline,
+    }]}))
+    assert main(["datasets", "terrain-selection", "europe/cz", "--dry-run"]) == 0
+    report = capsys.readouterr().out
+    assert "provisional footprint" in report and "dem=generate contours=generate hillshade=generate" in report
+    assert "Estimated additional final" in report
+    with connect(isolated) as conn:
+        assert not conn.execute("SELECT FROM regions WHERE region_id='europe/cz'").fetchone()
