@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     map_max_pixels: int = Field(default=16000000, ge=65536, le=16000000)
     map_feature_limit: int = Field(default=50000, ge=1, le=200000)
 
+    def active(self):
+        """Read the pair selector once at the start of each operation."""
+        import re
+        try:
+            token = (self.data_root / ".geoservice-active").read_text().strip()
+        except FileNotFoundError:
+            return self
+        if not re.fullmatch(r"[a-f0-9]{32}", token):
+            raise RuntimeError("Invalid .geoservice-active selector. Recover the previous verified revision.")
+        return self.model_copy(update={"data_root": self.data_root / "installations" / token,
+                                       "db_name": "pack_" + token})
+
     @field_validator("data_root")
     @classmethod
     def absolute_root(cls, value: Path) -> Path:

@@ -91,10 +91,13 @@ def register_maps(app, settings, error_model):
         "West,south,east,north in projected metres in X-Map-CRS."
     )
 
+    installation = settings
+
     @app.post("/maps/gpx", response_class=Response, responses=responses, openapi_extra={
         "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": schema}}}})
     async def map_gpx(request: Request):
         """Render GPX track geometry using the selected local preset and published datasets."""
+        settings = installation.active()
         if busy.locked():
             raise LookupFailure(429, "renderer_busy", "One map is in progress. Retry after it completes.")
         async with busy:

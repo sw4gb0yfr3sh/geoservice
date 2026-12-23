@@ -17,3 +17,6 @@
 !config/areas/*.yaml
 !config/live-storage.sh
 !geoservice.example.yaml
+!.git/HEAD
+!.git/refs/heads/**
+!.git/packed-refs

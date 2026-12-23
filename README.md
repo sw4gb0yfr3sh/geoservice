@@ -256,13 +256,18 @@ docker compose exec -T gis df -h /data
 docker compose exec -T db df -h /var/lib/postgresql/data
 ```
 
-Back up the catalog, database, referenced source files, rasters and manifest together. Use a new destination name and keep a copy on independent storage. The optional restore example creates a **new database and a new geographic root**. The running service continues to use its existing pair until the operator changes the configuration.
+Export a portable pack to the configured default location. It includes the catalog, PostGIS dump, contours, DEM and hillshade. Add `--include-sources` for an offline raw-data rebuild. Verification and a restore dry run precede activation of the recovered database and geographic root. The previous installation remains available.
 
 ```bash
-docker compose exec -T gis mkdir -p /data/backups
-docker compose exec -T gis python -m local_gis.cli backup /data/backups/before-refresh
-docker compose exec -T gis python -m local_gis.cli restore /data/backups/before-refresh --new-database gis_recovered --new-data-root /data/recovered
+docker compose exec -T gis python -m local_gis.cli pack export --location local
+docker compose exec -T gis python -m local_gis.cli pack list
+# PACK is the directory printed by export, using its path inside the GIS container.
+docker compose exec -T gis python -m local_gis.cli pack verify "$PACK"
+docker compose exec -T gis python -m local_gis.cli pack restore "$PACK" --dry-run
+docker compose exec -T gis python -m local_gis.cli pack restore "$PACK"
 ```
+
+After a Windows reinstall, recreate `.env`, `geoservice.yaml`, external drive mounts and any customized styles from your own copies. [Transfer, recovery and rollback instructions](docs/maintenance.md#backup-and-restore-drill)
 
 For manual reimport, plan the component with `datasets import … --dry-run`, then repeat without that flag. Use `--force` for an intentional rebuild. Refresh contours and hillshade after a DEM change. The maintenance guide covers failed publication, recovery verification, moving machines, storage inspection, dependency upgrades, future regions and WSL troubleshooting. [Operator runbook](docs/maintenance.md) · [Tested restore drill](docs/maintenance.md#backup-and-restore-drill)
 

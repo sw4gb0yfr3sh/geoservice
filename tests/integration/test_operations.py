@@ -106,16 +106,36 @@ def test_restore_drill(isolated, tmp_path, monkeypatch):
     with connect(isolated) as writer:
         writer.execute("SELECT pg_advisory_xact_lock(71342103,hashtext(%s))", (f"{REGION}/terrain",))
         assert main(["backup", str(bundle)]) == 1 and not bundle.exists()
-    assert main(["backup", str(bundle)]) == 0
+    partial = tmp_path / "interrupted"
+    from local_gis.datasets import backup as packs
+    with monkeypatch.context() as patch:
+        def stop_dump(*args):
+            raise RuntimeError("Simulated interruption")
+        patch.setattr(packs, "pg_tool", stop_dump)
+        assert main(["backup", str(partial)]) == 1
+        assert not partial.exists()
+        assert main(["pack", "verify", str(partial) + ".partial"]) == 1
+    assert main(["backup", str(bundle), "--include-sources"]) == 0
     assert main(["backup", str(bundle)]) == 1
+    assert main(["pack", "verify", str(bundle)]) == 0
+    manifest = bundle / "manifest.json"
+    original = manifest.read_bytes()
+    assert json.loads(original)["include_sources"]
+    assert any(n.endswith(".pbf") for n in json.loads(original)["files"])
+    version = json.loads(original)["postgresql_version"].encode()
+    manifest.write_bytes(original.replace(b'"postgresql_version": "' + version,
+                                          b'"postgresql_version": "99.' + version.split(b".", 1)[1]))
+    assert main(["pack", "restore", str(bundle), "--dry-run"]) == 1
+    manifest.write_bytes(original)
     database = "test_restore_" + uuid4().hex
     target = isolated.model_copy(update={"db_name": database, "data_root": root})
     args = ["restore", str(bundle), "--new-data-root", str(root), "--new-database"]
     assert main(args + [isolated.db_name]) == 1 and not root.exists()
-    dump = bundle / "database.dump"
+    dump = bundle / "database/toc.dat"
     with dump.open("ab") as stream:
         size = stream.tell()
         stream.write(b"bad")
+    assert main(["pack", "verify", str(bundle)]) == 1
     assert main(args + [database]) == 1 and not root.exists()
     with dump.open("rb+") as stream:
         stream.truncate(size)
@@ -148,3 +168,30 @@ def test_restore_drill(isolated, tmp_path, monkeypatch):
         with connect(isolated) as admin:
             admin.autocommit = True
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database)))
+
+
+def test_restore_migrates_previous_schema(isolated, tmp_path, monkeypatch):
+    from local_gis import db
+    from local_gis.datasets.backup import backup, restore
+
+    previous = db.scripts()[:-1]
+    assert db.scripts()[-1].name.startswith("007_")
+    with connect(isolated) as conn:
+        conn.execute("DROP TABLE terrain.revision_tiles, terrain.tile_lines, terrain.tile_generations")
+        conn.execute("DELETE FROM schema_migrations WHERE name=%s", (db.scripts()[-1].name,))
+    bundle = tmp_path / "schema-six"
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "scripts", lambda: previous)
+        backup(isolated, bundle)
+    assert json.loads((bundle / "manifest.json").read_bytes())["schema_level"] == previous[-1].name
+    name = "test_forward_" + uuid4().hex
+    target = isolated.model_copy(update={"db_name": name, "data_root": tmp_path / "forward"})
+    try:
+        restore(isolated, bundle, name, target.data_root)
+        with connect(target) as conn:
+            assert db.check_schema(conn)[0] == db.scripts()[-1].name
+            assert conn.execute("SELECT count(*) FROM terrain.tile_generations").fetchone() == (0,)
+    finally:
+        with connect(isolated) as admin:
+            admin.autocommit = True
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name)))

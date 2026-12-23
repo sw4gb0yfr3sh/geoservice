@@ -25,7 +25,7 @@ DEFAULT_PORT = 8000
 UP = ("up", "--detach", "--wait", "--wait-timeout", "180")
 CLI = ("exec", "-T", "gis", "python", "-m", "local_gis.cli")
 # Work inside the containers that is lost when they stop.
-BUSY = re.compile(r"local_gis\.cli\s+(?:datasets\s+(?:import|osm-selection|terrain-selection)|backup|restore)\b")
+BUSY = re.compile(r"local_gis\.cli\s+(?:datasets\s+(?:import|osm-selection|terrain-selection)|backup|restore|pack\s+(?:export|restore))\b")
 WSL_PATH = re.compile(r"^\\\\(?:\?\\UNC\\)?(?:wsl\.localhost|wsl\$)\\([^\\]+)\\(.+)$", re.IGNORECASE)
 COMPONENTS = {"osm": "OSM", "dem": "DEM", "contours": "Contours", "hillshade": "Shade"}
 

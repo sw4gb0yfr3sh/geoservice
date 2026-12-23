@@ -25,10 +25,13 @@ def register_track(app, settings, error_model):
                                    "contentSchema": options_schema,
                                    "example": '{"timestamps":[{"id":"a","captured_at":"2025-01-02T10:00:00Z"}]}'}}}}}}
 
+    installation = settings
+
     @app.post("/geocode/track", openapi_extra={"requestBody": body},
               responses={s: {"model": error_model} for s in (413, 415, 422, 500, 503)})
     async def geocode_track(request: Request) -> Batch:
         """Match independent capture times to adjacent GPX samples and enrich positions locally."""
+        settings = installation.active()
         deadline = monotonic() + settings.track_timeout_seconds
         try:
             payload, fields = await read_upload(request, settings, max_fields=1, field_bytes=OPTIONS_BYTES,

@@ -10,6 +10,15 @@ RUN mkdir /assets /assets/redoc && \
     tar xzf /redoc.tgz -C /assets/redoc --strip-components=1 \
       package/LICENSE package/bundles/redoc.standalone.js package/bundles/redoc.standalone.js.LICENSE.txt
 
+FROM base AS revision
+ARG GEOSERVICE_GIT_COMMIT=
+RUN --mount=type=bind,target=/checkout set -eu; \
+    commit="$GEOSERVICE_GIT_COMMIT"; \
+    if [ -z "$commit" ]; then cd /checkout/.git; read -r kind ref < HEAD; \
+      if [ "$kind" = ref: ]; then commit=$(cat "$ref" 2>/dev/null || awk -v ref="$ref" '$2==ref {print $1}' packed-refs); \
+      else commit=$kind; fi; fi; \
+    echo "$commit" | grep -Ex "[0-9a-f]{40,64}" > /git-commit
+
 FROM base AS runtime
 # Keep the entire Python/native stack on Debian's ABI. No desktop or pip overlay.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -31,7 +40,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       python3-python-multipart=0.0.20-1.1~deb13u1 python3-defusedxml=0.7.1-3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Matching major-version client for portable custom-format backups and recovery drills.
+# Matching major-version client for compressed directory-format data packs and recovery drills.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       postgresql-client-17=17.12-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
@@ -44,6 +53,7 @@ ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
 RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime
 WORKDIR /app
+COPY --from=revision /git-commit /app/git-commit
 COPY --from=docs /assets /app/assets
 COPY src/ src/
 COPY migrations/ migrations/

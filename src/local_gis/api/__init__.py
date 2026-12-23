@@ -93,14 +93,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     def read_catalog(check_response: Response | None = None) -> tuple[str, str, Inventory] | JSONResponse:
         try:
-            with connect(settings) as conn:
+            active = settings.active()
+            with connect(active) as conn:
                 if check_response is None:
                     conn.execute("SET TRANSACTION READ ONLY")
                 revision, version = check_schema(conn)
                 if check_response is not None:
-                    check_response.headers["X-Update-Check"] = refresh_sources(conn, settings, use_cache=True)
+                    check_response.headers["X-Update-Check"] = refresh_sources(conn, active, use_cache=True)
                     check_response.headers["Cache-Control"] = "no-store"
-                return revision, version, inventory(conn, settings.data_root)
+                return revision, version, inventory(conn, active.data_root)
         except (SchemaError, ValidationError, psycopg.ProgrammingError) as exc:
             log.warning("Schema check failed (%s)", type(exc).__name__)
             failure = Unavailable(
@@ -174,7 +175,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/reverse-geocode", responses=point_responses)
     def reverse_geocode(query: Annotated[PointQuery, Query()]) -> PointResult:
         """Resolve a WGS84 point against installed coverage, then use that area’s language and admin policy."""
-        return enrich_coordinate(settings, query)
+        return enrich_coordinate(settings.active(), query)
 
     @app.exception_handler(LookupFailure)
     async def lookup_failure(request: Request, exc: LookupFailure):

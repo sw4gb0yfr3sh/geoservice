@@ -25,7 +25,7 @@ def main() -> None:
     except (RuntimeError, OSError) as exc:
         raise SystemExit(str(exc)) from None
     try:
-        migrate(settings)
+        migrate(settings.active())
     except (psycopg.Error, SchemaError, OSError) as exc:
         logging.error("Startup check failed (%s). Check DB, configuration and DATA_ROOT, then rerun migrations.", type(exc).__name__)
     else:

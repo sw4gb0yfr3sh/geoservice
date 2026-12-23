@@ -50,7 +50,7 @@ def probe(path: Path, *, drives=None, required=0, list_packs=True):
             raise ValueError(f"Insufficient space: {required} bytes required, {free} available.")
         result["status"] = "available" if path.exists() else "creatable"
         if list_packs and path.is_dir():
-            result["packs"] = sorted(p.name for p in path.iterdir() if p.is_dir() and not p.is_symlink()
+            result["packs"] = sorted(p.name for p in path.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.endswith(".partial")
                                      and ((p / "manifest.json").is_file() or (p / "backup.json").is_file()))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result.update(status="unavailable", error=str(exc))

@@ -69,8 +69,18 @@ def main(argv: list[str] | None = None) -> int:
     storage_report = storage.add_parser("report", help="measure local storage")
     storage_report.add_argument("--json", action="store_true")
     storage_report.add_argument("--required-bytes", type=int, default=0, help="size a pack destination must accommodate")
+    pack = groups.add_parser("pack").add_subparsers(dest="action", required=True)
+    export = pack.add_parser("export")
+    export.add_argument("--location")
+    export.add_argument("--include-sources", action="store_true")
+    pack.add_parser("list")
+    pack.add_parser("verify").add_argument("path", type=Path)
+    recover = pack.add_parser("restore")
+    recover.add_argument("path", type=Path)
+    recover.add_argument("--dry-run", action="store_true")
     backup = groups.add_parser("backup", help="create a new database and geographic artifact bundle")
     backup.add_argument("destination", type=Path)
+    backup.add_argument("--include-sources", action="store_true")
     restore = groups.add_parser("restore", help="restore only into a new database and new directory")
     restore.add_argument("bundle", type=Path)
     restore.add_argument("--new-database", required=True)
@@ -114,11 +124,39 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("preset", choices=PRESETS, nargs="?")
     validate.add_argument("--base-interval-m", type=int, help="offline check against this proposed base")
     args = parser.parse_args(argv)
+    # Serialize activation against administrative writers, across both old and new
+    # databases. Requests already hold their own immutable database/root pair.
+    import fcntl
+    import os
+    from contextlib import ExitStack
+    with ExitStack() as locks:
+        switching = args.group == "pack" and args.action == "restore" and not args.dry_run
+        writer = args.group in {"backup","restore"} or (args.group == "datasets" and
+            args.action not in {"list","status"}) or (args.group == "regions" and args.action == "load")
+        if switching or writer:
+            root = Settings().data_root
+            root.mkdir(parents=True, exist_ok=True)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            locks.callback(os.close, fd)
+            try:
+                fcntl.flock(fd, (fcntl.LOCK_EX if switching else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Another maintenance operation holds the installation. Retry after it completes.", file=sys.stderr)
+                return 1
+        return run(args, parser)
+
+
+def run(args, parser):
     try:
+        if args.group == "pack" and args.action == "verify":
+            from local_gis.datasets.pack_manifest import verify
+            manifest = verify(args.path)
+            print(f"Verified {len(manifest.files)} files, {manifest.total_size} bytes.")
+            return 0
         if args.group == "styles":
             base = args.base_interval_m
             if base is None:
-                settings = Settings()
+                settings = Settings().active()
                 with connect(settings) as conn:
                     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                     check_schema(conn)
@@ -138,16 +176,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         settings = Settings()
         from local_gis.storage_report import check_live, report
+        if args.group == "pack":
+            from local_gis.datasets.backup import pack_command
+            pack_command(settings, args)
+            return 0
+        install_root = settings.data_root
+        settings = settings.active()
         if args.group == "storage":
             from local_gis.storage_paths import display as display_storage
             if args.required_bytes < 0:
                 parser.error("--required-bytes must be nonnegative")
-            display_storage(report(settings, args.required_bytes), args.json)
+            display_storage(report(settings, args.required_bytes, pack_root=install_root), args.json)
             return 0
         check_live(settings.data_root)
         if args.group == "backup":
             from local_gis.datasets.backup import backup
-            backup(settings, args.destination)
+            backup(settings, args.destination, include_sources=args.include_sources)
             return 0
         if args.group == "restore":
             from local_gis.datasets.backup import restore

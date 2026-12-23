@@ -33,7 +33,7 @@ def migrate(settings: Settings) -> None:
 
 if __name__ == "__main__":
     try:
-        migrate(Settings())
+        migrate(Settings().active())
     except (ValueError, psycopg.Error, SchemaError, OSError) as exc:
         logging.error("Migration failed (%s). Check configuration, DB, SQL history and DATA_ROOT.", type(exc).__name__)
         raise SystemExit(1) from None

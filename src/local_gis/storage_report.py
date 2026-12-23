@@ -92,7 +92,7 @@ def container_pack(value, root, required):
     return info
 
 
-def report(settings, required=0):
+def report(settings, required=0, *, pack_root=None):
     operator = load_operator()
     root = settings.data_root
     check_live(root)
@@ -115,6 +115,6 @@ def report(settings, required=0):
                           "system_and_other_bytes": total - sum(groups.values()), "filesystem": fs},
                 data_root={k: v for k, v in probe(root, list_packs=False).items() if k != "packs"},
                 allocated_file_bytes=file_usage(root), operator=operator.model_dump(),
-                pack_locations={k: container_pack(v, root, required) for k, v in operator.pack_locations.items()},
+                pack_locations={k: container_pack(v, pack_root or root, required) for k, v in operator.pack_locations.items()},
                 disk_images={"wsl_distribution": None, "docker_desktop": None,
                              "detection": "Use the host launcher to inspect Windows disk locations."})
