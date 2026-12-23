@@ -57,6 +57,9 @@ class Policy(Model):
     default_languages: list[Language] = Field(default_factory=list)
     admin_levels: dict[Annotated[str, Field(pattern=r"^(?:[2-9]|1[01])$")], Semantic] = {"2": "country"}
 
+    # Municipalities whose one OSM relation also serves a higher administrative level.
+    municipal_relations: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
+
     @model_validator(mode="after")
     def consistent(self):
         if self.admin_levels.get("2") != "country" or len(set(self.admin_levels.values())) != len(self.admin_levels):

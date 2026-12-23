@@ -91,6 +91,10 @@ def register_maps(app, settings, error_model):
         "West,south,east,north in projected metres in X-Map-CRS."
     )
 
+    responses[200]["headers"]["X-Map-Sources"]["description"] = (
+        "JSON object identifying the local dataset revisions used to render the map."
+    )
+
     installation = settings
 
     @app.post("/maps/gpx", response_class=Response, responses=responses, openapi_extra={

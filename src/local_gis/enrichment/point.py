@@ -68,6 +68,9 @@ def lookup_layers(conn, revision, q, region):
         """).format(table=sql.Identifier(schema, "pois"), name=name, point=point), params).fetchall()
     levels = {r["admin_level"]: Area(**r) for r in rows}
     mapped = {role: levels[level] for level, role in policy.admin_levels.items() if level in levels}
+    for boundary in levels.values():
+        if boundary.osm_type == "R" and boundary.osm_id in policy.municipal_relations:
+            mapped.setdefault("municipality", boundary)
     district = mapped.get("district")
     admin_region = mapped.get("region") or district
     place = Feature(**locality) if locality else None

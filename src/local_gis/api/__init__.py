@@ -35,7 +35,7 @@ class Health(BaseModel):
     database: Literal["connected"] = "connected"
     schema_version: str
     postgis_version: str
-    ready: bool
+    ready: bool = Field(description="OSM readiness for the legacy mainland scope. See area_readiness for all areas.")
     reason: Literal["no_geographic_data", "osm_unavailable"] | None
     region: str
     area_readiness: dict[str, bool] = Field(description="Basic OSM readiness by installed canonical area ID.")
@@ -146,6 +146,7 @@ def create_app(settings: Settings) -> FastAPI:
     def datasets() -> Inventory:
         """Configured coverage and components. State describes the latest attempt.
         Ready requires usable artifacts and a matching DEM for derived terrain.
+        A shared revision is listed for each member area with the same revision ID.
         Storage paths are relative to the data root. Bounding boxes use WGS84 west/south/east/north.
         """
         result = read_catalog()

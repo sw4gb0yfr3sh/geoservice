@@ -91,26 +91,29 @@ def validate_country(conn, schema, area, mask):
     cfg = configured().get(area) or configured().get("/".join(area.split("/")[:2]))
     if not cfg:
         return
-    level = policy_for(area).admin_levels
+    policy = policy_for(area)
+    level = policy.admin_levels
     municipal = next((k for k, v in level.items() if v == "municipality"), None)
     for probe in cfg.sample_places:
-        ok = conn.execute(
+        checks = conn.execute(
             sql.SQL("""
             WITH point AS (SELECT ST_Point(%s,%s,4326) g), mask AS (SELECT ST_GeomFromEWKB(%s) g)
             SELECT ST_Covers(mask.g,point.g)
-              AND EXISTS(SELECT FROM {} p WHERE class IN ('city','town','village')
+              , EXISTS(SELECT FROM {} p WHERE class IN ('city','town','village')
                          AND p.geom && ST_Expand(point.g,0.15) AND ST_Intersects(p.geom,mask.g)
                          AND ST_DWithin(p.geom::geography,point.g::geography,10000)
                          AND (p.name=%s OR EXISTS(SELECT FROM jsonb_each_text(p.tags) t
                               WHERE (t.key LIKE 'name:%%' OR t.key IN ('int_name','name:latin')) AND t.value=%s)))
-              AND (%s::text IS NULL OR EXISTS(SELECT FROM {} a WHERE a.admin_level=%s
+              , (%s::text IS NULL OR EXISTS(SELECT FROM {} a WHERE
+                    (a.admin_level=%s OR (a.osm_type='R' AND a.osm_id=ANY(%s::bigint[])))
                     AND ST_Covers(a.geom,point.g))) FROM point,mask
         """).format(sql.Identifier(schema, "places"), sql.Identifier(schema, "admin")),
-            (probe.lon, probe.lat, mask, probe.name, probe.name, municipal, municipal),
-        ).fetchone()[0]
-        if not ok:
+            (probe.lon, probe.lat, mask, probe.name, probe.name, municipal, municipal, policy.municipal_relations),
+        ).fetchone()
+        if not all(checks):
+            missing = ", ".join(label for label, ok in zip(("country coverage", "named place", "municipality"), checks) if not ok)
             raise PublicationError(
-                f"{area}: sample {probe.name} failed country, locality or municipality validation."
+                f"{area}: sample {probe.name} failed validation for {missing}."
             )
 
 

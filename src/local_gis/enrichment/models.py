@@ -40,7 +40,7 @@ class Hierarchy(BaseModel):
     region: Area | None = None
     region_kind: Literal["district", "administrative_region"] | None = None
     district: Area | None = None
-    municipality: Area | None = None
+    municipality: Area | None = Field(default=None, description="Municipal boundary from the area policy, retaining its original OSM level. Some cities also serve as a region.")
     parish: Area | None = None
     locality: Area | Feature | None = None
     covering_place: Feature | None = Field(default=None, description="OSM settlement geometry covering this point.")

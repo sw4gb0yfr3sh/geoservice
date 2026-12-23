@@ -137,7 +137,7 @@ The mapping ID in `hierarchy.mapping` identifies the policy. Each curated policy
 | Albania | sq | — | 4 | 7 | — | — |
 | Bosnia and Herzegovina | bs, hr, sr | 4 | 5 | 7 | — | 9 |
 | Bulgaria | bg | 4 | — | 5 | — | 8 |
-| Czechia | cs | 4 | 5 | 8 | — | — |
+| Czechia | cs | 4 | 5 | 8 (Prague exception below) | — | — |
 | Greece | el | 5 | 6 | 7 | — | — |
 | Croatia | hr | — | 4 | 7 | — | 8 |
 | Montenegro | cnr, sr | — | — | 6 | — | 8 |
@@ -149,6 +149,8 @@ The mapping ID in `hierarchy.mapping` identifies the policy. Each curated policy
 | Slovenia | sl | — | 7 | 8 | — | — |
 | Kosovo | sq, sr | — | 4 | 6 | — | — |
 | Generic | native name | — | — | — | — | — |
+
+Prague's OSM relation 435514 serves as both region and municipality. When there is no covering level-8 municipality, both fields reference that level-4 relation and preserve its OSM ID and raw level. The same rule supplies the track result and IPTC/XMP city suggestion. [Praha relation](https://www.openstreetmap.org/relation/435514)
 
 A generic area returns `mapping="generic"` and the selected raw levels. A missing municipality warning applies only to policies that map a municipal level. Outside coverage, the mapping is null. The Portugal and Montenegro rows have live point and track checks. Other rows describe the packaged policies. [Versioned policy sources and sample places](../config/areas/)
 
