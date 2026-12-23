@@ -380,26 +380,7 @@ def pack_command(settings, args):
     elif args.action == "list":
         with connect(active) as conn:
             target = versions(conn)
-        for key, path in locations.items():
-            print(key, path)
-            if not path.is_dir():
-                print("Unavailable or empty location")
-                continue
-            for name in sorted(p.name for p in path.iterdir() if p.is_dir() and not p.is_symlink()):
-                if name.endswith(".partial") or not (path / name / "manifest.json").is_file():
-                    continue
-                try:
-                    m = read_manifest(path / name)
-                    print(
-                        name,
-                        m.created_at.isoformat(),
-                        m.total_size,
-                        sorted(m.areas),
-                        f"sources={m.include_sources}",
-                        compatibility(m, target) or "compatible",
-                    )
-                except RuntimeError as exc:
-                    print(name, exc)
+        list_packs(locations, target)
     else:
         m = verify(args.path)
         with connect(active) as conn:
@@ -424,3 +405,26 @@ def pack_command(settings, args):
         pointer.write_text(token + "\n")
         os.replace(pointer, settings.data_root / ".geoservice-active")
         print(f"Activated pack_{token}. Previous pair retained: {active.db_name} {active.data_root}.")
+
+
+def list_packs(locations, target):
+    for key, path in locations.items():
+        print(key, path)
+        if not path.is_dir():
+            print("Unavailable or empty location")
+            continue
+        for name in sorted(p.name for p in path.iterdir() if p.is_dir() and not p.is_symlink()):
+            if name.endswith(".partial") or not (path / name / "manifest.json").is_file():
+                continue
+            try:
+                m = read_manifest(path / name)
+                print(
+                    name,
+                    m.created_at.isoformat(),
+                    m.total_size,
+                    sorted(m.areas),
+                    f"sources={m.include_sources}",
+                    compatibility(m, target) or "compatible",
+                )
+            except RuntimeError as exc:
+                print(name, exc)

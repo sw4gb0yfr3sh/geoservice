@@ -2,7 +2,7 @@
 """Interactive launcher for geoservice. Runs on Windows or inside WSL.
 
 A thin wrapper around Docker Compose and the local_gis CLI. Standard library only.
-It never imports map data, deletes volumes or replaces an existing .env.
+Imports run only after an operator confirms a plan. Existing data and credentials are retained.
 """
 
 import argparse
@@ -25,7 +25,7 @@ DEFAULT_PORT = 8000
 UP = ("up", "--detach", "--wait", "--wait-timeout", "180")
 CLI = ("exec", "-T", "gis", "python", "-m", "local_gis.cli")
 # Work inside the containers that is lost when they stop.
-BUSY = re.compile(r"local_gis\.cli\s+(?:datasets\s+(?:import|osm-selection|terrain-selection)|backup|restore|pack\s+(?:export|restore))\b")
+BUSY = re.compile(r"local_gis\.cli\s+(?:datasets\s+(?:import-selection|import|osm-selection|terrain-selection)|backup|restore|pack\s+(?:export|restore))\b")
 WSL_PATH = re.compile(r"^\\\\(?:\?\\UNC\\)?(?:wsl\.localhost|wsl\$)\\([^\\]+)\\(.+)$", re.IGNORECASE)
 COMPONENTS = {"osm": "OSM", "dem": "DEM", "contours": "Contours", "hillshade": "Shade"}
 
@@ -76,16 +76,68 @@ def find_target(script: str, distro: str | None, project: str | None, *, windows
     return Target(located[1].rsplit("/", 1)[0] or "/", distro or located[0], True)
 
 
+GROUPS = {
+    "Balkans": "al ba bg gr hr me mk ro rs si xk",
+    "Nordics": "dk fi fo is no se",
+    "Central Europe": "at ch cz de hu li pl sk",
+    "Western Europe": "be fr gb gg ie im je lu mc nl",
+    "Southern Europe": "ad cy es it mt pt pt/mainland",
+    "Eastern Europe": "by ee ge lt lv md ru tr ua",
+    "Continental extract": "europe",
+}
+
+
+def country_groups(countries):
+    return {name: sorted((c for c in codes.split() if c in countries), key=lambda c: countries[c]["name"])
+            for name, codes in GROUPS.items()}
+
+
+def select_countries(values, groups):
+    known = {code for codes in groups.values() for code in codes}
+    aliases = {name.lower(): codes for name, codes in groups.items()}
+    aliases["all of europe"] = ["europe"]
+    chosen = []
+    for value in values:
+        key = value.strip().lower().removeprefix("europe/")
+        codes = aliases.get(key, [key])
+        if any(c not in known for c in codes):
+            raise LauncherError(f"Unknown country or group: {value}")
+        chosen.extend(codes)
+    if "europe" in chosen and len(set(chosen)) > 1:
+        raise LauncherError("Choose All of Europe alone.")
+    return list(dict.fromkeys("europe/" + c if c != "europe" else c for c in chosen))
+
+
+def gib(n):
+    return f"{n / 2**30:,.2f} GiB"
+
+
+def country_estimate(row):
+    # OSM peak model from the importer; terrain rates from the measured mainland build.
+    pbf, area = row["pbf_bytes"], row["extract_km2"] / 89102
+    raw = max(40_000_000, area * 779467024)
+    download = pbf + raw
+    overhead = (128 << 30) if pbf >= 8 << 30 else 0
+    return (download, download + pbf * 15.15 + area * (133 * 1024**2 * 60) + overhead + (384 << 20),
+            pbf * 205.165 / 431410688 + area * 180.56)
+
+
 # --- Reading state --------------------------------------------------------------
 
 
-def parse_ps(text: str) -> dict[str, dict]:
+def parse_ps(text: str, *, include_jobs: bool = False) -> dict[str, dict]:
     """`docker compose ps --format json` prints one object per line, or an array in older releases."""
     text = text.strip()
     if not text:
         return {}
     rows = json.loads(text) if text.startswith("[") else [json.loads(x) for x in text.splitlines() if x.strip()]
-    return {row["Service"]: row for row in rows}
+    services = {}
+    for row in rows:
+        oneoff = "com.docker.compose.oneoff=true" in row.get("Labels", "").lower().split(",")
+        if not oneoff or include_jobs:
+            key = row["Name"] if oneoff else row["Service"]
+            services[key] = row
+    return services
 
 
 def env_value(text: str, key: str, default: str) -> str:
@@ -399,7 +451,7 @@ class Launcher:
         done = self.capture("docker", "compose", "ps", "-a", "--format", "json")
         if done.returncode:
             raise LauncherError(done.stderr.strip() + "\nCannot check for a running import. Nothing was changed.")
-        services = parse_ps(done.stdout)
+        services = parse_ps(done.stdout, include_jobs=True)
         if not any(row.get("State") == "running" for row in services.values()):
             return
         listings = []
@@ -416,7 +468,9 @@ class Launcher:
         else:
             return
         self.term.out(self.term.paint(warning, "yellow"))
-        if not self.ask(f"{verb} anyway?"):
+        if not self.term.interactive:
+            raise LauncherError("Manual confirmation required to interrupt running work. Open the menu.")
+        if self.request(f"{verb} anyway? [y/N] ").lower() not in ("y", "yes"):
             raise LauncherError("Cancelled. Nothing was changed.")
 
     def require_api(self) -> State:
@@ -513,7 +567,179 @@ class Launcher:
         for region in self.regions():
             self.check(self.compose(*CLI, "datasets", "check-updates", region), "The update check failed.")
 
-    def setup(self) -> None:
+    def checked_output(self, *command, timeout=60):
+        result = self.capture(*command, timeout=timeout)
+        self.check(result.returncode, result.stderr.strip() or "Command failed. Check the service and storage.")
+        return result.stdout
+
+    def request(self, prompt):
+        try:
+            return self.term.prompt(prompt).strip()
+        except EOFError:
+            raise LauncherError("Input ended. Operation cancelled.") from None
+
+    def operator(self):
+        return json.loads(self.checked_output("docker", "compose", *CLI, "storage", "report", "--json",
+                                              timeout=180))
+
+    def host(self, *args):
+        self.check(self.stream("env", "PYTHONPATH=src", "python3", "-m", "local_gis.launcher_host", *args),
+                   "Operator action failed")
+
+    def choose(self, values=()):
+        self.require_api()
+        report = self.operator()
+        book = json.loads(self.checked_output("cat", "config/country-choices.json"))
+        catalog = json.loads(self.checked_output("docker", "compose", *CLI, "datasets", "list", "--json"))
+        ready = {r["id"]: [d["component"] for d in r["datasets"] if d["ready"]] for r in catalog["regions"]}
+        groups = country_groups(book["countries"])
+        self.term.out(f"Planning snapshot {book['observed']}. Approximate uncached download, working disk "
+                      "and build time (transfer time excluded). Live preflight runs before import.")
+        self.term.out(f"DATA_ROOT free: {gib(report['data_root']['free_bytes'])}. "
+                      f"Saved selection: {', '.join(report['operator']['selected_areas']) or 'none'}")
+        for group, codes in groups.items():
+            self.term.out("\n" + group + "   | download | working disk | build | installed layers")
+            for code in codes:
+                row = book["countries"][code]
+                download, disk, seconds = country_estimate(row)
+                installed = ", ".join(ready.get("europe/" + code, [])) or "none"
+                if code == "europe":
+                    installed = f"{sum(bool(layers) for layers in ready.values())} installed areas"
+                self.term.out(f"  {code:<12} {row['name']:<28} {gib(download):>11} {gib(disk):>12} "
+                              f"{max(1, round(seconds/60)):>6} min   {installed}")
+        if not values:
+            values = self.request("\nCountry codes or group names (comma-separated, blank to keep): ").split(",")
+            if not any(v.strip() for v in values):
+                return
+        selected = select_countries(values, groups)
+        self.require_choice("Save " + ", ".join(selected) + " to the operator configuration?")
+        self.host("choose", *selected)
+
+    def require_choice(self, prompt):
+        if not self.ask(prompt):
+            raise LauncherError("Cancelled.")
+
+    def pack_location(self, name=None, path=None, default=False):
+        self.require_api()
+        config = self.operator()["operator"]
+        for key, value in config["pack_locations"].items():
+            self.term.out(f"{key}: {value}" + (" (default)" if key == config["default_pack_location"] else ""))
+        if name is None:
+            name = self.request("Location name to add or edit (blank to keep): ")
+            if not name:
+                return
+            path = self.request("Directory (Windows, WSL or relative to DATA_ROOT): ")
+            default = self.ask("Make this the default pack location?")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name) or not path:
+            raise LauncherError("Use a lowercase location name and a directory.")
+        self.require_choice(f"Save {name} = {path}" + (" as default?" if default else "?"))
+        self.host("location", name, path, "default" if default else "keep")
+
+    def pack_export(self, location=None, sources=None):
+        self.require_api()
+        config = self.operator()["operator"]
+        if sources is None:
+            self.term.out("Locations: " + ", ".join(config["pack_locations"]))
+            location = self.request(f"Export location [{config['default_pack_location']}]: ") or None
+            sources = self.ask("Include raw provider sources?")
+        name = location or config["default_pack_location"]
+        if name not in config["pack_locations"]:
+            raise LauncherError("Unknown pack location. Open Pack location settings.")
+        path = config["pack_locations"][name]
+        self.require_choice(f"Export to {name} ({path}), raw sources {'on' if sources else 'off'}?")
+        self.host("export", path, *(["--include-sources"] if sources else []))
+
+    def pack_list(self):
+        self.require_api()
+        self.host("list")
+
+    def pack_verify(self, path=None):
+        self.require_docker()
+        self.require_env()
+        self.host("verify", path or self.request("Pack directory: "))
+
+    def pack_restore(self, path=None):
+        self.require_api()
+        path = path or self.request("Pack directory: ")
+        self.host("restore", path, "--dry-run")
+        if self.request("Type RESTORE to activate this pack and retain the previous data: ") != "RESTORE":
+            raise LauncherError("Cancelled. The current installation is still active.")
+        self.host("restore", path)
+        self.datasets()
+
+    def import_job(self, project, running=False):
+        args = ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={project}",
+                "--filter", "label=geoservice.selection-job=1"]
+        if running:
+            args += ["--filter", "status=running"]
+        ids = self.checked_output(*args, "--format", "{{.ID}}").splitlines()
+        return ids[0] if ids else None
+
+    def follow_job(self, job):
+        self.term.out(f"Import job {job}. Closing this window or pressing Ctrl+C detaches the viewer. "
+                      "Run import-progress to reconnect.")
+        self.check(self.stream("docker", "logs", "--follow", "--tail", "100", job), "Cannot follow import log")
+        code = self.checked_output("docker", "inspect", "--format", "{{.State.ExitCode}}", job).strip()
+        if code != "0":
+            raise LauncherError(f"Import exited with {code}. Correct the reported issue and run import-selection "
+                                "again to reuse verified inputs and completed revisions.")
+
+    def import_progress(self):
+        state = self.require_api()
+        job = self.import_job(state.services["gis"]["Project"])
+        if not job:
+            raise LauncherError("No launcher import in this Compose project.")
+        self.follow_job(job)
+
+    def import_selection(self):
+        state = self.require_api()
+        job = self.import_job(state.services["gis"]["Project"], running=True)
+        if job:
+            self.follow_job(job)
+            return
+        operator = self.operator()["operator"]
+        areas = operator["selected_areas"]
+        if not areas:
+            raise LauncherError("Choose countries before importing.")
+        self.term.out("Contacting Geofabrik for the OSM plan. No map data is downloaded by the plan.")
+        result = self.capture("docker", "compose", *CLI, "datasets", "osm-selection", *areas, "--dry-run",
+                              timeout=3600)
+        if result.returncode:
+            self.check(result.returncode, result.stderr.strip() or "OSM plan refused")
+        try:
+            plan = json.loads(result.stdout)
+            planned = list(plan["areas"])
+            for item in plan["inputs"]:
+                self.term.out(f"{item['id']}: {item['action']}, {gib(item['bytes'])}")
+            self.term.out(f"OSM download remaining {gib(plan['download_remaining_bytes'])}; estimated build "
+                          f"{max(1, round(plan['estimated_build_seconds']/60))} min. "
+                          f"Database peak additional {gib(plan['estimated_db_peak_additional_bytes'])}, "
+                          f"work space {gib(plan['estimated_work_bytes'])}.")
+            self.term.out(f"Free: database {gib(plan['db_free_bytes'])}, DATA_ROOT {gib(plan['data_free_bytes'])}.")
+            for warning in plan["warnings"]:
+                self.term.out(warning)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise LauncherError("Cannot read the import plan. Check the service version before importing.") from exc
+        installed = set(self.regions())
+        known = [area for area in planned if area in installed]
+        interval = str(operator["default_contour_interval_m"])
+        self.term.out(f"After OSM: acquire DEM, generate {interval} m contours, then hillshade for "
+                      + ", ".join(planned))
+        if known:
+            self.check(self.compose(*CLI, "datasets", "terrain-selection", *known, "--interval-m", interval,
+                                    "--dry-run"), "Terrain plan refused")
+        if len(known) < len(planned):
+            self.term.out("New areas get exact tile and free-space checks when OSM publishes their coverage.")
+        self.require_choice("Start this detached import? It may run for hours.")
+        out = self.checked_output("docker", "compose", "run", "--detach", "--no-deps", "-T",
+                                  "--label", "geoservice.selection-job=1", "gis", "python", "-m", "local_gis.cli",
+                                  "datasets", "import-selection", *areas, "--interval-m", interval, "--apply")
+        job = out.strip()
+        if not re.fullmatch(r"[0-9a-f]{12,64}", job):
+            raise LauncherError("Check import-progress for the detached job.")
+        self.follow_job(job)
+
+    def setup(self, restore_path=None) -> None:
         self.ensure_docker()
         self.check(self.stream("docker", "compose", "version"), "Docker Compose is missing. Update Docker Desktop.")
         exists = self.has_env()
@@ -529,7 +755,17 @@ class Launcher:
             self.create_env()
         self.prepare_data()
         self.up("--build")
-        self.term.out("Map data is imported separately. See README.md.")
+        if restore_path:
+            self.pack_restore(restore_path)
+        elif not exists and self.term.interactive:
+            action = self.request("Initial data: [r]estore pack, [i]mport selection, or Enter to finish: ").lower()
+            if action == "r":
+                self.pack_restore()
+            elif action == "i":
+                self.choose()
+                self.import_selection()
+        else:
+            self.term.out("Use pack-restore or choose-countries and import-selection to load data.")
 
     def create_env(self) -> None:
         template = self.capture("cat", ".env.example")
@@ -675,20 +911,33 @@ MENU = [
     Action("styles", "Setup and maintenance", "Validate map styles", Launcher.styles),
     Action("smoke", "Setup and maintenance", "Smoke test", Launcher.smoke),
     Action("storage", "Data", "Inspect storage, disks and pack locations", Launcher.storage),
+    Action("choose-countries", "Geographic data", "Choose countries", Launcher.choose),
+    Action("import-selection", "Geographic data", "Plan and import selection", Launcher.import_selection),
+    Action("import-progress", "Geographic data", "Reconnect to import progress", Launcher.import_progress),
+    Action("pack-list", "Data packs", "List configured packs", Launcher.pack_list),
+    Action("pack-export", "Data packs", "Export a pack", Launcher.pack_export),
+    Action("pack-verify", "Data packs", "Verify a pack", Launcher.pack_verify),
+    Action("pack-restore", "Data packs", "Restore and activate a pack", Launcher.pack_restore),
+    Action("pack-location", "Storage", "Edit a pack location", Launcher.pack_location),
 ]
 # The menu always shows the status, so this one is a direct command only.
 COMMANDS = [*MENU, Action("status", "", "Show the status panel. Fails if the service is not ready", Launcher.status)]
 
 
 def main(argv: list[str] | None = None) -> int:
-    commands = "\n".join(f"  {action.name:<10}{action.label}" for action in COMMANDS)
+    commands = "\n".join(f"  {action.name:<20}{action.label}" for action in COMMANDS)
     parser = argparse.ArgumentParser(
         prog="geoservice.py", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Manage geoservice. Run without a command for the menu.",
         epilog=f"commands:\n{commands}\n\nexit codes: 0 success, 1 failed or cancelled, 2 wrong usage, 130 interrupted")
-    parser.add_argument("command", nargs="?", choices=[a.name for a in COMMANDS], metavar="command")
+    parser.add_argument("command", nargs="?", choices=["menu", *[a.name for a in COMMANDS]], metavar="command")
+    parser.add_argument("values", nargs="*", help="country codes/groups, pack path, or location name and path")
+    parser.add_argument("--location", help="configured export location")
+    parser.add_argument("--include-sources", action="store_true", help="include raw sources in a pack export")
+    parser.add_argument("--default", action="store_true", help="make the edited pack location the default")
+    parser.add_argument("--restore-pack", help="restore this pack after first-time setup")
     parser.add_argument("--yes", action="store_true",
-                        help="agree to every question, including interrupting a running import")
+                        help="confirm ordinary setup, selection, import and export prompts")
     parser.add_argument("--required-bytes", type=int, default=0, help="minimum available pack space for storage")
     parser.add_argument("--json", action="store_true", help="machine-readable storage report")
     parser.add_argument("--plain", action="store_true", help="no colours or box characters")
@@ -696,7 +945,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="WSL distro (or set GEOSERVICE_DISTRO)")
     parser.add_argument("--project", default=os.environ.get("GEOSERVICE_PROJECT"),
                         help="Linux path of the checkout (or set GEOSERVICE_PROJECT)")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
+    for option, required in ((args.location, "pack-export"), (args.include_sources, "pack-export"),
+                             (args.default, "pack-location"), (args.restore_pack, "setup")):
+        if option and args.command != required:
+            parser.error(f"This option requires {required}")
+    counts = {"pack-verify": 1, "pack-restore": 1, "pack-location": 2}
+    if args.command in counts and len(args.values) != counts[args.command]:
+        parser.error(f"{args.command} needs {counts[args.command]} argument(s)")
+    if args.values and args.command not in (*counts, "choose-countries"):
+        parser.error("Unexpected positional arguments")
     if args.required_bytes < 0 or (args.required_bytes and args.command != "storage"):
         parser.error("--required-bytes requires storage and a nonnegative byte count")
     if args.json and args.command != "storage":
@@ -710,8 +968,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         launcher = Launcher(find_target(__file__, args.distro, args.project), terminal, args.yes)
         launcher.check_project()
-        if not args.command:
+        if not args.command or args.command == "menu":
+            if args.yes:
+                parser.error("--yes is unavailable in the menu")
+            terminal.interactive = True
             return launcher.menu()
+        if args.command == "choose-countries":
+            launcher.choose(args.values)
+            return 0
+        if args.command == "pack-export":
+            launcher.pack_export(args.location, args.include_sources)
+            return 0
+        if args.command == "pack-location":
+            launcher.pack_location(*args.values, default=args.default)
+            return 0
+        if args.command in ("pack-verify", "pack-restore"):
+            next(a for a in COMMANDS if a.name == args.command).run(launcher, args.values[0])
+            return 0
+        if args.command == "setup":
+            launcher.setup(args.restore_pack)
+            return 0
         if args.command == "storage":
             launcher.storage(args.json, args.required_bytes)
             return 0

@@ -20,3 +20,4 @@
 !.git/HEAD
 !.git/refs/heads/**
 !.git/packed-refs
+!config/country-choices.json

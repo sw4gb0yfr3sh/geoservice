@@ -1,6 +1,7 @@
 """Local GIS administrative commands."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -95,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--replace-shared", action="store_true", help="retire omitted overlapping OSM members")
     selection.add_argument("--force", action="store_true", help="build a new revision from verified cached inputs")
     datasets.add_parser("build-overview", help="add indexed overview layers to a legacy OSM revision offline").add_argument("region", type=canonical_id)
+    pipeline = datasets.add_parser("import-selection", help="publish OSM then terrain for a confirmed selection")
+    pipeline.add_argument("areas", nargs="+", type=lambda value: value if value == "europe" else canonical_id(value))
+    pipeline.add_argument("--apply", action="store_true", required=True)
+    pipeline.add_argument("--interval-m", type=int, required=True, choices=range(1, 1001), metavar="METRES")
     terrain_selection = datasets.add_parser("terrain-selection", help="plan or publish terrain for installed area masks")
     terrain_selection.add_argument("areas", nargs="*", type=canonical_id, help="defaults to selected_areas")
     mode = terrain_selection.add_mutually_exclusive_group()
@@ -142,6 +147,13 @@ def main(argv: list[str] | None = None) -> int:
                 fcntl.flock(fd, (fcntl.LOCK_EX if switching else fcntl.LOCK_SH) | fcntl.LOCK_NB)
             except BlockingIOError:
                 print("Another maintenance operation holds the installation. Retry after it completes.", file=sys.stderr)
+                return 1
+        if args.group == "datasets" and args.action == "import-selection":
+            job = locks.enter_context((root / ".selection-job.lock").open("a"))
+            try:
+                fcntl.flock(job, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Another launcher import is running. Use import-progress.", file=sys.stderr)
                 return 1
         return run(args, parser)
 
@@ -198,16 +210,31 @@ def run(args, parser):
             check_live(args.new_data_root)
             restore(settings, args.bundle, args.new_database, args.new_data_root)
             return 0
-        if args.action == "terrain-selection":
+        if args.action in {"import-selection", "terrain-selection"}:
             from local_gis.datasets.terrain import import_terrain
             from local_gis.operator_config import load_operator
             operator = load_operator()
             areas = list(dict.fromkeys(args.areas or operator.selected_areas))
+            if args.action == "import-selection":
+                from local_gis.datasets.osm_selection import execute
+                print("Stage 1/2: OpenStreetMap selection", flush=True)
+                execute(settings, areas, apply=True)
+            if areas == ["europe"]:
+                from local_gis.datasets.geofabrik import selection
+                index = settings.data_root / "sources/osm/index-v1.json"
+                if not index.is_file():
+                    raise RuntimeError("Plan the Europe OSM selection first to cache the provider index.")
+                items = {f["properties"]["id"]: f["properties"] for f in json.loads(index.read_bytes())["features"]}
+                areas = list(selection(items, areas))
             interval = operator.default_contour_interval_m if args.interval_m is None else args.interval_m
             if not areas or not 1 <= interval <= 1000:
                 parser.error("Choose installed areas and an interval from 1 to 1000 metres.")
-            for area in areas:
+            for i, area in enumerate(areas, 1):
+                print(f"Terrain {i}/{len(areas)}: {area} (DEM, contours, hillshade)", flush=True)
                 import_terrain(settings, "terrain", None, args.apply, interval, not args.apply, False, area=area)
+                if args.action == "import-selection":
+                    with connect(settings) as conn:
+                        display(inventory(conn, settings.data_root, area=area).regions[0], detail=True)
             return 0
         if args.action == "osm-selection":
             from local_gis.datasets.osm_selection import execute

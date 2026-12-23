@@ -41,14 +41,35 @@ python \\wsl.localhost\<distro>\home\<you>\projects\geoservice\geoservice.py
 
 The menu starts, stops, restarts and rebuilds the service, follows logs (Ctrl+C returns to the menu), opens the API docs, shows dataset status, checks for updates, validates map styles and runs the smoke test. On a new machine, install WSL2 and Docker and clone the repository as described in the next section, then choose **First-time setup**. It creates `data/`, `geoservice.yaml` and a private `.env`, then builds and starts the service.
 
-Use `python geoservice.py storage` for live database and artifact sizes, free space and pack locations. Add `--json` for scripts. Edit the private `geoservice.yaml` copied from `geoservice.example.yaml` for operator settings. See [storage configuration and disk maintenance](docs/maintenance.md#operator-storage).
+After setup, choose **Restore and activate a pack** to recover a previous installation, or **Choose countries** followed by **Plan and import selection**. First-time setup also offers both paths immediately. Choosing countries saves the selection without starting a download.
 
-Every entry also works as a direct command, for example `geoservice.py start`. Use `--help` for the list and exit codes, `--plain` or `NO_COLOR` for simpler output. Without a terminal, a command that needs confirmation stops unless you add `--yes`. That also agrees to interrupting a running import.
+The chooser accepts country codes, canonical IDs, group names such as `Balkans` and `Nordics`, or `All of Europe` alone. Its dated offline table shows installed layers, available space, estimated uncached downloads, peak working disk and build minutes. PBF sizes come from provider metadata. Terrain estimates scale the measured mainland build by provider extract area, including sea and edge context. The OSM model uses the measured Portugal import; build times exclude transfer. Shared inputs, compression, terrain complexity and the chosen contour interval change the result. The import action runs a current metadata-only OSM preflight and plans terrain for known coverage. Newly imported areas receive an exact tile and space check after OSM publication. [Geofabrik European extracts](https://download.geofabrik.de/europe.html) · [Calibration measurements](docs/implementation-status.md)
+
+From PowerShell in the checkout:
+
+```powershell
+python geoservice.py choose-countries me hr --yes
+python geoservice.py import-selection
+python geoservice.py import-progress
+python geoservice.py storage --json
+python geoservice.py pack-location transfer $PackDirectory --default
+python geoservice.py pack-export --location transfer --include-sources
+python geoservice.py pack-list
+python geoservice.py pack-verify $Pack
+python geoservice.py pack-restore $Pack
+python geoservice.py setup --restore-pack $Pack
+```
+
+Set `$PackDirectory` to an operator-owned directory and `$Pack` to a completed pack directory. Absolute Windows drive paths and WSL paths work. Relative paths start at the configured data root. The launcher binds external packs read-only for verification and restore. Export defaults to derived data. Pack restore checks hashes and compatibility before prompting for the exact word `RESTORE`. The current database and geographic files stay available for rollback. Pack-location edits validate against the shared operator schema. Each edit saves a uniquely named sibling backup and preserves unrelated fields and comments. The editor reports a comment inside a selection it must replace. [Storage settings and recovery](docs/maintenance.md#backup-and-restore-drill)
+
+After confirmation, Compose starts the import in a detached container. It imports OSM and then builds DEM, contours and hillshade per selected area, printing the final inventory. Close PowerShell or press Ctrl+C to leave the progress view. `import-progress` reconnects to the latest job for that project. If the **worker** was interrupted, run `import-selection` again. It verifies cached inputs, resumes partial downloads where supported and reuses completed terrain. Docker and the database must remain running for the worker to make progress. [Detached Compose jobs](https://docs.docker.com/reference/cli/docker/compose/run/)
+
+Every menu action has a direct command. Use `--help` for names and exit codes, `--plain` or `NO_COLOR` for simpler output. `--yes` confirms ordinary setup, configuration, import and export prompts. Interrupting active work still requires an explicit answer, and pack activation always requires typing `RESTORE`. Use the explicit `menu` command to drive prompts from scripted PowerShell input. Running with no arguments opens the menu in a terminal.
 
 - To keep a copy on a Windows drive, pass `--distro` and `--project`, or set `GEOSERVICE_DISTRO` and `GEOSERVICE_PROJECT`. The project is the full Linux path of the checkout. The launcher also runs inside WSL with `python3 geoservice.py`.
 - Stopping, restarting or rebuilding interrupts imports and backups because they run inside the containers. The launcher looks for them first and asks, with No as the default.
 - It keeps an existing `.env`. If `.env` is missing while its database volume exists, it stops, because a new password would not open that database. Restore the original file.
-- It never imports map data or deletes data. Use the import commands below. The service does not start by itself after a reboot.
+- Imports require an explicit plan and confirmation. Stopping the service preserves the database volume and geographic files.
 
 The manual commands in the next section do the same without the launcher.
 

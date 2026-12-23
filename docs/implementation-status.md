@@ -1,10 +1,26 @@
 # Implementation status
 
+## Prompt 17 · Windows launcher
+
+The standard-library launcher offers grouped country selection, a confirmed detached import, progress reconnection, four pack operations and validated pack-location editing. First-time setup can restore a completed pack or continue with a country import. The chooser has 52 entries, including the mainland Portugal subarea and the continental extract. Its 2026-12-23 PBF sizes came from HEAD requests to the URLs in Geofabrik’s machine-readable index. Country estimates use provider extract area and the measured mainland build. An OSM dry run rechecks the actual selection, caches and available storage before bulk acquisition. [Windows commands and planning assumptions](../README.md#start-from-windows)
+
+| Operator exercise | Observed result |
+|---|---|
+| Scripted Windows PowerShell menu against a new disposable WSL checkout, DB volume and geographic root | Setup created the operator files and restored the 372,182,298-byte Montenegro pack. Menu actions selected Montenegro, saved a named external location as default, exported a 372,182,148-byte pack without raw sources, listed compatible packs, verified all 88 input payloads, and reported exFAT free space. Cancelling a second activation retained the selected installation. |
+| Windows launcher process terminated during import, then a fresh Windows process ran `import-progress` | Compose job `8a6907e245da` survived and exited 0. The initially empty disposable database published Montenegro OSM 1, DEM 2, contours 3 and hillshade 4. The worker verified the cached 34,874,780-byte PBF and seven GLO-30 tiles (265,595,695 bytes), processed 30 terrain cores and printed all four ready statuses. |
+| Configuration and safety | Settings edits kept the original comments on unrelated fields, left a unique backup and remained visible through the running read-only bind. Restore required typing `RESTORE`. Service-control actions refused to interrupt active work with `--yes` alone. |
+
+The offline fixture suite passed 235 tests in 148.25 s, including actual PostGIS, GDAL and QGIS exports and restart checks. After adding a test for protecting the geographic tree across an external volume bind, all 60 launcher tests passed in isolation. The final compact preflight on Windows reported the remaining OSM download, peak additional database bytes, work space, build time and free space. Declining it started no new job. Reconnecting displayed the previous job’s four ready revisions.
+
+The retained Windows menu pack is `geoservice-20261223T172918Z-7b59e33c` under `geoservide_tmp/launcher-drill-cmintnuj` on the operator’s exFAT test drive. An earlier drill wrapper misquoted its export directory. The misplaced directory was moved under `geoservide_tmp/launcher17-first-export` and Windows confirmed it there. The final PowerShell drill checked the destination against the pack’s parent before writing.
+
+To repeat the scripted menu check, prepare a separate checkout with a unique Compose project and unused API port, an empty geographic root, no private environment file, and a `.launcher-drill` marker. From PowerShell run `tests/acceptance/launcher_windows.ps1 -Launcher $Launcher -Pack $Pack -ExportDirectory $ExportDirectory`. Supply the disposable launcher's UNC path, a verified Montenegro pack, and a new subdirectory of its parent. Setup builds the image. OSM planning reads provider metadata. For a live detachment check, initiate the import there, close the launcher during progress and run `import-progress` in a new PowerShell. A stopped worker is recoverable by rerunning the import plan. The OSM stage can select a newer provider release if its preceding revision was already published. A whole-Europe import and a host power-loss drill were outside this run.
+
 ## Prompt 16 · Portable data packs
 
 `pack export`, `verify`, `list` and `restore [--dry-run]` use a format 1 manifest and a parallel, compressed PostgreSQL directory dump. A completed export contains the hashes and byte lengths of all payload files. The portable copy contains source data only when requested. A restore validates the new database and geographic root before activating both through a single selector. The previous database and files remain available. The [maintenance guide](maintenance.md#backup-and-restore-drill) covers external mounts, recovery after reinstall, rollback, and the original CLI spellings.
 
-**Real exFAT drill, 2026-12-23.** The calibration installation used Montenegro’s real OSM, DEM, 20 m contours and hillshade. Mainland Portugal was registered with no published revisions in this isolated installation. All external writes went to `L:\geoservide_tmp\`. Windows identified L: as exFAT. Both the source and recovery services used Linux storage for the live database and geographic root. The pack omitted raw sources.
+**Real exFAT drill, 2026-12-23.** The calibration installation used Montenegro’s real OSM, DEM, 20 m contours and hillshade. Mainland Portugal was registered with no published revisions in this isolated installation. All external writes went to the `geoservide_tmp` directory on drive L. Windows identified L: as exFAT. Both the source and recovery services used Linux storage for the live database and geographic root. The pack omitted raw sources.
 
 | Final pack from commit `828d0fe` | Measured result |
 |---|---:|

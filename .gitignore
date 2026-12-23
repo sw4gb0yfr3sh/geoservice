@@ -59,3 +59,4 @@ logs/
 /geoservice.yaml
 
 !config/glo30.json.gz
+/geoservice.yaml.*.bak

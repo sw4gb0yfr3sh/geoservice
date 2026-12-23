@@ -1,0 +1,268 @@
+{
+  "observed": "2026-12-23",
+  "index_url": "https://download.geofabrik.de/index-v1.json",
+  "index_sha256": "3a3ab6083726db775a36be1bbba527d569543710e9f00613f6b6e795a8cfdda1",
+  "sizing": "Content-Length from HEAD of the indexed PBF. Spherical extract polygon area in square kilometres; Portugal mainland uses 89,102 square kilometres.",
+  "countries": {
+    "ad": {
+      "name": "Andorra",
+      "pbf_bytes": 3507473,
+      "extract_km2": 481
+    },
+    "al": {
+      "name": "Albania",
+      "pbf_bytes": 54840105,
+      "extract_km2": 37228
+    },
+    "at": {
+      "name": "Austria",
+      "pbf_bytes": 818687195,
+      "extract_km2": 85157
+    },
+    "ba": {
+      "name": "Bosnia-Herzegovina",
+      "pbf_bytes": 163585951,
+      "extract_km2": 52214
+    },
+    "be": {
+      "name": "Belgium",
+      "pbf_bytes": 702009177,
+      "extract_km2": 32840
+    },
+    "bg": {
+      "name": "Bulgaria",
+      "pbf_bytes": 180739254,
+      "extract_km2": 127351
+    },
+    "by": {
+      "name": "Belarus",
+      "pbf_bytes": 353788366,
+      "extract_km2": 210233
+    },
+    "ch": {
+      "name": "Switzerland",
+      "pbf_bytes": 554045468,
+      "extract_km2": 41822
+    },
+    "cy": {
+      "name": "Cyprus",
+      "pbf_bytes": 38088470,
+      "extract_km2": 35733
+    },
+    "cz": {
+      "name": "Czech Republic",
+      "pbf_bytes": 956690633,
+      "extract_km2": 80419
+    },
+    "de": {
+      "name": "Germany",
+      "pbf_bytes": 4908256621,
+      "extract_km2": 388137
+    },
+    "dk": {
+      "name": "Denmark",
+      "pbf_bytes": 499889618,
+      "extract_km2": 100823
+    },
+    "ee": {
+      "name": "Estonia",
+      "pbf_bytes": 125343230,
+      "extract_km2": 79317
+    },
+    "es": {
+      "name": "Spain",
+      "pbf_bytes": 1514352881,
+      "extract_km2": 753772
+    },
+    "europe": {
+      "name": "All of Europe",
+      "pbf_bytes": 35798172074,
+      "extract_km2": 21110138
+    },
+    "fi": {
+      "name": "Finland",
+      "pbf_bytes": 781702954,
+      "extract_km2": 415286
+    },
+    "fo": {
+      "name": "Faroe Islands",
+      "pbf_bytes": 7781575,
+      "extract_km2": 33217
+    },
+    "fr": {
+      "name": "France",
+      "pbf_bytes": 5140133698,
+      "extract_km2": 792045
+    },
+    "gb": {
+      "name": "United Kingdom",
+      "pbf_bytes": 2304692293,
+      "extract_km2": 676323
+    },
+    "ge": {
+      "name": "Georgia",
+      "pbf_bytes": 103493323,
+      "extract_km2": 83496
+    },
+    "gg": {
+      "name": "Guernsey",
+      "pbf_bytes": 3945439,
+      "extract_km2": 8962
+    },
+    "gr": {
+      "name": "Greece",
+      "pbf_bytes": 344095654,
+      "extract_km2": 405136
+    },
+    "hr": {
+      "name": "Croatia",
+      "pbf_bytes": 203144999,
+      "extract_km2": 106142
+    },
+    "hu": {
+      "name": "Hungary",
+      "pbf_bytes": 333554302,
+      "extract_km2": 94494
+    },
+    "ie": {
+      "name": "Ireland and Northern Ireland",
+      "pbf_bytes": 421396391,
+      "extract_km2": 314119
+    },
+    "im": {
+      "name": "Isle of Man",
+      "pbf_bytes": 6197548,
+      "extract_km2": 8078
+    },
+    "is": {
+      "name": "Iceland",
+      "pbf_bytes": 65071147,
+      "extract_km2": 299974
+    },
+    "it": {
+      "name": "Italy",
+      "pbf_bytes": 2264946532,
+      "extract_km2": 727579
+    },
+    "je": {
+      "name": "Jersey",
+      "pbf_bytes": 3945439,
+      "extract_km2": 8962
+    },
+    "li": {
+      "name": "Liechtenstein",
+      "pbf_bytes": 3531542,
+      "extract_km2": 165
+    },
+    "lt": {
+      "name": "Lithuania",
+      "pbf_bytes": 225265990,
+      "extract_km2": 68086
+    },
+    "lu": {
+      "name": "Luxembourg",
+      "pbf_bytes": 48201810,
+      "extract_km2": 2659
+    },
+    "lv": {
+      "name": "Latvia",
+      "pbf_bytes": 142263965,
+      "extract_km2": 89065
+    },
+    "mc": {
+      "name": "Monaco",
+      "pbf_bytes": 709276,
+      "extract_km2": 184
+    },
+    "md": {
+      "name": "Moldova",
+      "pbf_bytes": 101810598,
+      "extract_km2": 34973
+    },
+    "me": {
+      "name": "Montenegro",
+      "pbf_bytes": 34875370,
+      "extract_km2": 18470
+    },
+    "mk": {
+      "name": "North Macedonia",
+      "pbf_bytes": 30151691,
+      "extract_km2": 25930
+    },
+    "mt": {
+      "name": "Malta",
+      "pbf_bytes": 9047062,
+      "extract_km2": 4995
+    },
+    "nl": {
+      "name": "Netherlands",
+      "pbf_bytes": 1418000688,
+      "extract_km2": 56696
+    },
+    "no": {
+      "name": "Norway",
+      "pbf_bytes": 1382009188,
+      "extract_km2": 2385907
+    },
+    "pl": {
+      "name": "Poland",
+      "pbf_bytes": 2133095466,
+      "extract_km2": 338267
+    },
+    "pt": {
+      "name": "Portugal",
+      "pbf_bytes": 431728116,
+      "extract_km2": 1774333
+    },
+    "pt/mainland": {
+      "name": "Portugal (mainland)",
+      "pbf_bytes": 431728116,
+      "extract_km2": 89102
+    },
+    "ro": {
+      "name": "Romania",
+      "pbf_bytes": 336308169,
+      "extract_km2": 250162
+    },
+    "rs": {
+      "name": "Serbia",
+      "pbf_bytes": 244974873,
+      "extract_km2": 78781
+    },
+    "ru": {
+      "name": "Russian Federation",
+      "pbf_bytes": 4241285974,
+      "extract_km2": 28289237
+    },
+    "se": {
+      "name": "Sweden",
+      "pbf_bytes": 1123524216,
+      "extract_km2": 583972
+    },
+    "si": {
+      "name": "Slovenia",
+      "pbf_bytes": 315517445,
+      "extract_km2": 20985
+    },
+    "sk": {
+      "name": "Slovakia",
+      "pbf_bytes": 350328874,
+      "extract_km2": 49652
+    },
+    "tr": {
+      "name": "Turkey",
+      "pbf_bytes": 657793709,
+      "extract_km2": 987575
+    },
+    "ua": {
+      "name": "Ukraine",
+      "pbf_bytes": 888560443,
+      "extract_km2": 691482
+    },
+    "xk": {
+      "name": "Kosovo",
+      "pbf_bytes": 30965243,
+      "extract_km2": 11240
+    }
+  }
+}

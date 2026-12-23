@@ -17,7 +17,7 @@ live_budget_gib: null
 free_space_reserve_gib: 1
 # Integer 1–1000 metres for new contour builds. CLI --interval-m overrides it.
 default_contour_interval_m: 20
-# Canonical Europe area IDs for operator planning. An empty list selects none.
+# Canonical Europe area IDs, or [europe] alone for the continental extract. An empty list selects none.
 # Editing this list never imports/removes data or changes published readiness.
 selected_areas:
   - europe/pt/mainland
