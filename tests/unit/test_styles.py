@@ -141,3 +141,14 @@ def test_localized_label_allowlist(preset):
     for field in ("name:xx", "name:EL", "name:", "name:sr;name", "name:en-US", "alt_name"):
         with pytest.raises(ValidationError):
             LabelTheme(**(theme | {"field": field}))
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_complete_preset_as_upload(preset):
+    from local_gis.maps.styles import parse_style
+
+    raw = (DEFAULT_DIR / f"{preset}.yaml").read_bytes()
+    uploaded = parse_style(raw.replace(f"id: {preset}".encode(), b"id: custom", 1), "custom")
+    assert uploaded.model_dump(exclude={"id"}) == load_style(preset).model_dump(exclude={"id"})
+    with pytest.raises(StyleError, match="Choose a preset"):
+        load_style("custom")

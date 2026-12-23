@@ -215,7 +215,7 @@ MapLayer = Annotated[Lines | Areas | Points | Contours | Hillshade, Field(discri
 
 class Style(Model):
     version: Annotated[int, Field(ge=1, le=1)]
-    id: Preset
+    id: Preset | Literal["custom"]
     page: Page
     layout: Layout
     label_theme: LabelTheme

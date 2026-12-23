@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Request, Response
-from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from local_gis.api.uploads import read_upload
 from local_gis.enrichment.point import LookupFailure
-from local_gis.maps.schema import ExtentPadding, PageDpi, PagePixels, Preset
-from local_gis.maps.styles import StyleError, load_style
+from local_gis.maps.schema import PRESETS, ExtentPadding, PageDpi, PagePixels, Preset
+from local_gis.maps.styles import MAX_BYTES, StyleError, load_style, parse_style
 
 MIME = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
 log = logging.getLogger(__name__)
@@ -24,14 +24,14 @@ log = logging.getLogger(__name__)
 
 class MapOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    style: Preset
+    style: Preset | None = None
     format: Literal["png", "svg", "pdf"]
     projection: Literal["local", "country"] = Field(default="local", description="Route-centred UTM or Europe LAEA country-context projection. Applies to route extents. Whole-country extents use EPSG:3035.")
     extent: Literal["route", "country"] = Field(default="route", description="Fit the route, or fit the route and selected installed country/subarea in EPSG:3035. Country frames span at most 4500 km per axis.")
-    width_px: PagePixels | None = None
-    height_px: PagePixels | None = None
-    dpi: PageDpi | None = None
-    padding_m: ExtentPadding | None = None
+    width_px: PagePixels | None = Field(default=None, examples=[1800], description="Omit to use page.width_px from the selected style.")
+    height_px: PagePixels | None = Field(default=None, examples=[1100], description="Omit to use page.height_px from the selected style.")
+    dpi: PageDpi | None = Field(default=None, examples=[150], description="Omit to use page.dpi from the selected style.")
+    padding_m: ExtentPadding | None = Field(default=None, examples=[100], description="Omit to use page.padding_m from the selected style.")
     title: str = Field(default="", max_length=120)
 
     @field_validator("title")
@@ -77,7 +77,12 @@ def register_maps(app, settings, error_model):
     busy = asyncio.Lock()
     schema = MapOptions.model_json_schema()
     schema["properties"]["gpx"] = {"type": "string", "format": "binary"}
+    schema["properties"]["style"] = {"type": "string", "enum": list(PRESETS),
+        "description": "Installed preset ID. Supply exactly one of style and style_file."}
+    schema["properties"]["style_file"] = {"type": "string", "format": "binary",
+        "description": "Complete UTF-8 version 1 style YAML with id: custom (64 KiB maximum). Supply exactly one of style and style_file. In Swagger UI, clear the preset selector (--) for an upload."}
     schema["required"].append("gpx")
+    schema["oneOf"] = [{"required": ["style"]}, {"required": ["style_file"]}]
     responses = {s: {"model": error_model} for s in (413, 415, 422, 429, 500, 503)}
     responses[200] = {"content": {v: {"schema": {"type": "string", "format": "binary"}} for v in MIME.values()},
                       "headers": {name: {"schema": {"type": "string"}} for name in
@@ -95,26 +100,44 @@ def register_maps(app, settings, error_model):
         "JSON object identifying the local dataset revisions used to render the map."
     )
 
+    responses[200]["headers"]["X-Map-Style"]["description"] = "Selected preset ID or custom for an uploaded style."
+    responses[413]["description"] = "GPX, style_file (style_limit), pixel or feature limit exceeded."
+    responses[422]["description"] = "Invalid multipart, map options, custom style or custom contour interval."
+    responses[503]["description"] = "Required local data, installed preset or renderer unavailable."
+
     installation = settings
 
     @app.post("/maps/gpx", response_class=Response, responses=responses, openapi_extra={
         "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": schema}}}})
     async def map_gpx(request: Request):
-        """Render GPX track geometry using the selected local preset and published datasets."""
+        """Render GPX with exactly one style source, an installed preset or a request-local style_file."""
         settings = installation.active()
         if busy.locked():
             raise LookupFailure(429, "renderer_busy", "One map is in progress. Retry after it completes.")
         async with busy:
-            data, fields = await read_upload(request, settings, max_fields=9, field_bytes=4096,
-                                             timeout=settings.render_timeout_seconds)
+            data, fields, uploaded = await read_upload(
+                request, settings, max_fields=9, field_bytes=4096,
+                timeout=settings.render_timeout_seconds, style_limit=MAX_BYTES,
+            )
+            if ("style" in fields) == (uploaded is not None):
+                raise LookupFailure(422, "invalid_map_options", "Supply exactly one of style and style_file.")
             try:
                 opts = MapOptions.model_validate(fields)
-                style = await run_in_threadpool(load_style, opts.style)
+                if uploaded is None:
+                    style = await run_in_threadpool(load_style, opts.style)
+                else:
+                    style = await run_in_threadpool(parse_style, uploaded, "custom")
                 page = style.output_page(**opts.model_dump(include={"width_px", "height_px", "dpi", "padding_m"}))
-            except StyleError:
+            except StyleError as exc:
+                if uploaded is not None:
+                    raise LookupFailure(422, "invalid_custom_style", str(exc)) from None
                 raise LookupFailure(503, "invalid_style", "Run styles validate and repair the installed preset.") from None
-            except ValidationError:
-                raise LookupFailure(422, "invalid_map_options", "Check style, format, title and page bounds in /docs.") from None
+            except ValidationError as exc:
+                error = exc.errors(include_input=False)[0]
+                field = str(error["loc"][0]) if error["loc"] else "page"
+                if field not in MapOptions.model_fields and field != "page":
+                    field = "map options"
+                raise LookupFailure(422, "invalid_map_options", f"{field}: {error['msg']}"[:300]) from None
             if page.width_px * page.height_px > settings.map_max_pixels:
                 raise LookupFailure(413, "map_pixel_limit", "Reduce width_px or height_px.")
             style.page = page

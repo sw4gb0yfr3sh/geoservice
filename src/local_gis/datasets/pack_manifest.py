@@ -9,13 +9,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from local_gis import __version__
 from local_gis.datasets.models import Component, Digest, Inventory
 from local_gis.datasets.areas import MAINLAND, storage_key
 from local_gis.db import scripts
 
 MIRROR = Path("global") / storage_key(MAINLAND) / "manifests/catalog.json"
 COMMIT = Path(__file__).resolve().parents[3] / "git-commit"
-VERSION = "0.4.0"
+VERSION = __version__
 
 
 def digest(path):

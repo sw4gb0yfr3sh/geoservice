@@ -50,6 +50,11 @@ def test_public_contract():
     assert health["422"]["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
     assert "X-Update-Check" in health["200"]["headers"]
     form = paths["/maps/gpx"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert set(form["required"]) == {"format", "gpx"}
+    assert form["oneOf"] == [{"required": ["style"]}, {"required": ["style_file"]}]
+    assert form["properties"]["style_file"]["format"] == "binary"
+    assert form["properties"]["style"]["enum"] == ["minimalist", "topographic", "street", "monochrome"]
+    assert client.get("/openapi.json").json()["info"]["version"] == "0.5.0"
     for field, bounds in [("width_px", (256, 8192)), ("height_px", (256, 8192)),
                           ("dpi", (72, 600)), ("padding_m", (10, 50000))]:
         number = next(t for t in form["properties"][field]["anyOf"] if t["type"] != "null")

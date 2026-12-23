@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
+from local_gis import __version__
 from local_gis.api.maps import register_maps
 from local_gis.api.track import register_track
 from local_gis.config import Settings
@@ -56,7 +57,7 @@ class Unavailable(Error):
 
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="Local GIS", version="0.4.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Local GIS", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/assets", StaticFiles(directory=ASSETS, check_dir=False), name="assets")
 
     @app.get("/docs", include_in_schema=False)

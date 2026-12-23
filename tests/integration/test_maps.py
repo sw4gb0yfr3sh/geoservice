@@ -79,14 +79,14 @@ def synthetic_town(directory):
     return xml
 
 
-def import_test_terrain(monkeypatch, tmp_path):
+def import_test_terrain(monkeypatch, tmp_path, *, products=("contours", "hillshade")):
     monkeypatch.setattr(fixture, "WEST", -9.17)
     monkeypatch.setattr(fixture, "NORTH", 38.74)
     local = tmp_path / "tiles"
     fixture.synthetic(local, monkeypatch, surface=landscape)
     assert main(fixture.COMMAND + ["dem", "--dem-dir", str(local)]) == 0
-    assert main(fixture.COMMAND + ["contours"]) == 0
-    assert main(fixture.COMMAND + ["hillshade"]) == 0
+    for component in products:
+        assert main(fixture.COMMAND + [component]) == 0
 
 
 def test_maps(isolated, monkeypatch, tmp_path):
@@ -198,7 +198,7 @@ def test_maps(isolated, monkeypatch, tmp_path):
     contour["interval_m"] = 25
     target.write_text(yaml.safe_dump(data))
     response = post(client, "topographic")
-    assert response.json()["code"] == "incompatible_contours"
+    assert (response.status_code, response.json()["code"]) == (503, "incompatible_contours")
 
 
 def test_rejections(isolated):
@@ -273,3 +273,84 @@ def test_multilingual_labels_and_overview(isolated, monkeypatch, tmp_path):
     assert oversized.status_code == 422 and oversized.json()["code"] == "map_extent"
     invalid = post(client, extent="europe")
     assert invalid.status_code == 422 and invalid.json()["code"] == "invalid_map_options"
+
+
+def test_custom_style_renderer(isolated, monkeypatch, tmp_path):
+    client = TestClient(create_app(isolated))
+    pbf = isolated.data_root / "custom-fixture.osm.pbf"
+    subprocess.run(["osmium", "cat", synthetic_town(tmp_path), "-o", pbf], check=True)
+    assert main(fixture.COMMAND + ["osm", "--from-local", str(pbf)]) == 0
+    original = yaml.safe_load((DEFAULT_DIR / "street.yaml").read_bytes())
+    original["id"] = "custom"
+
+    def render(style, fmt="png", **fields):
+        return client.post("/maps/gpx", files={"gpx": ("route.gpx", GPX),
+                           "style_file": ("ignored", yaml.safe_dump(style), "application/octet-stream")},
+                           data={"format": fmt, "title": "Lisboa · percurso de teste", **fields})
+
+    bad = render({"id": "custom"})
+    assert (bad.status_code, bad.json()["code"]) == (422, "invalid_custom_style")
+    preset = post(client)
+    assert preset.status_code == 200
+    # Neither a visible terrain product nor the topographic preset is in use here.
+    equivalent = render(original)
+    assert equivalent.status_code == 200
+    assert np.array_equal(np.asarray(Image.open(BytesIO(equivalent.content))),
+                          np.asarray(Image.open(BytesIO(preset.content))))
+
+    original["route"].update(stroke="#FF00FF", width_mm=3)
+    original["page"].update(width_px=1200, height_px=900, dpi=120)
+    buildings = next(layer for layer in original["layers"] if layer["id"] == "buildings")
+    building_fill = f'fill="{buildings["symbol"]["fill"].lower()}"'.encode()
+    assert building_fill in post(client, fmt="svg").content.lower()
+    buildings["visible"] = False
+    for fmt in ("png", "svg", "pdf"):
+        response = render(original, fmt)
+        assert response.status_code == 200
+        assert response.headers["X-Map-Style"] == "custom"
+        assert response.headers["content-disposition"] == f'attachment; filename="route-custom.{fmt}"'
+        if fmt == "svg":
+            assert building_fill not in response.content.lower()
+            doc = ElementTree.fromstring(response.content)
+            assert doc.attrib["viewBox"] == "0 0 1200 900"
+            assert any(n.get("stroke") == "#ff00ff" and
+                       float(n.get("stroke-width", 0)) == pytest.approx(3 * 120 / 25.4, rel=.001)
+                       for n in doc.iter())
+            text = " ".join(doc.itertext())
+            assert "Buildings" not in text and "OpenStreetMap" in text
+        else:
+            if fmt == "png":
+                rgb = np.asarray(Image.open(BytesIO(response.content)).convert("RGB"))
+            else:
+                pdf = tmp_path / "custom.pdf"
+                pdf.write_bytes(response.content)
+                with gdal.ExceptionMgr(), gdal.OpenEx(str(pdf), open_options=["DPI=120"]) as document:
+                    rgb = document.ReadAsArray()[:3].transpose(1, 2, 0)
+            assert abs(rgb.shape[0] - 900) <= 1 and abs(rgb.shape[1] - 1200) <= 1
+            assert np.count_nonzero((rgb == [255, 0, 255]).all(axis=2)) > 1000
+
+    overrides = dict(width_px=1100, height_px=800, dpi=100, padding_m=1000)
+    changed = render(original, **overrides)
+    assert changed.status_code == 200 and Image.open(BytesIO(changed.content)).size == (1100, 800)
+    original["page"].update(overrides)
+    assert render(original).content == changed.content
+    assert post(client).content == preset.content
+
+    contour = next(layer for layer in original["layers"] if layer["id"] == "contours")
+    contour.update(visible=True, interval_m=25, major_interval_m=100)
+    missing = render(original)
+    assert (missing.status_code, missing.json()["code"]) == (503, "dem_unavailable")
+    import_test_terrain(monkeypatch, tmp_path, products=())
+    missing = render(original)
+    assert (missing.status_code, missing.json()["code"]) == (503, "contours_unavailable")
+    contour["visible"] = False
+    hillshade = next(layer for layer in original["layers"] if layer["id"] == "hillshade")
+    hillshade["visible"] = True
+    missing = render(original)
+    assert (missing.status_code, missing.json()["code"]) == (503, "hillshade_unavailable")
+    hillshade["visible"] = False
+    contour["visible"] = True
+    assert main(fixture.COMMAND + ["contours"]) == 0
+    mismatch = render(original)
+    assert (mismatch.status_code, mismatch.json()["code"]) == (422, "incompatible_contours")
+    assert "contours.interval_m" in mismatch.json()["message"]

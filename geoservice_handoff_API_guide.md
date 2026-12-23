@@ -2,7 +2,7 @@
 
 Geoservice answers three questions for a client application: “What is at these coordinates?”, “Where was this track at the capture time?” and “Can I have a finished map of this track?” A client needs an HTTP connection to the service. It can run independently of PostGIS, GDAL, PyQGIS, the style files and the geographic data directory.
 
-This guide describes the **Local GIS API 0.4.0**. Set a base URL in the client. The examples use `GEOSERVICE_BASE_URL` as a **client-side** setting, defaulting to `http://127.0.0.1:8000`. There is no version prefix or API key. The deployed service provides its exact machine-readable contract at `GET /openapi.json` and offline reference pages at `/docs` and `/redoc`.
+This guide describes the **Local GIS API 0.5.0**. Set a base URL in the client. The examples use `GEOSERVICE_BASE_URL` as a **client-side** setting, defaulting to `http://127.0.0.1:8000`. There is no version prefix or API key. The deployed service provides its exact machine-readable contract at `GET /openapi.json` and offline reference pages at `/docs` and `/redoc`.
 
 ## Choose the call by the input you have
 

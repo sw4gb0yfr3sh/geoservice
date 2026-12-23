@@ -1,4 +1,4 @@
-# Local GIS API · 0.4.0
+# Local GIS API · 0.5.0
 
 Ordinary health and inventory requests read the local catalog. Health also accepts an explicit metadata check. The [OpenAPI document](http://127.0.0.1:8000/openapi.json) describes the full response schemas, nullable fields and enumerations. [Swagger UI](http://127.0.0.1:8000/docs) is available offline.
 

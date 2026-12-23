@@ -55,7 +55,7 @@ def render(settings):
             try:
                 style.check_contours(catalog["contours"].active.layers[0].base_interval_m)
             except ValueError as exc:
-                raise LookupFailure(503, "incompatible_contours", str(exc)) from None
+                raise LookupFailure(422 if style.id == "custom" else 503, "incompatible_contours", str(exc)) from None
         sources = {n: catalog[n].active.revision_id for n in required}
         sources["coverage"] = region.coverage.version
         credits = [catalog[n].active.source.attribution for n in required]

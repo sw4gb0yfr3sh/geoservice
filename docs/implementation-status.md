@@ -1,5 +1,24 @@
 # Implementation status
 
+## Prompt 19 · Request-local map styles (0.5.0)
+
+`POST /maps/gpx` accepts exactly one style source. The four preset IDs select regular files from the configured styles directory. A `style_file` upload supplies a complete version 1 YAML document with `id: custom` and an independent 65,536-byte limit. Both sources use the same parser, schema, page override validation and QGIS worker. Uploaded YAML stays in memory. The worker receives the validated settings for that request in its temporary job directory. YAML errors identify a field or line in the client response, capped at 300 printable characters. A visible contour interval incompatible with the installed base returns 422 for an upload and 503 for a preset.
+
+### Acceptance
+
+- Run `bash tests/acceptance/fixture.sh` from the WSL checkout. This builds an independent Compose project, checks a synthetic installation over HTTP before and after restart, then runs `python -m pytest -q` with PostGIS and headless QGIS on its internal network. The final run completed in **177.16 seconds with 257 passed and zero skipped**. The pre- and post-restart HTTP checks and `python3 tests/portability.py` also passed.
+- All four presets validated after changing only their ID. The uploaded street copy produced the same PNG pixels as the preset. The distinct custom style produced a 1200 × 900 map with a 3 mm magenta route and hidden buildings. Checks examined PNG pixels, SVG geometry and attribution, and rasterized PDF pixels. Tests also cover all four page overrides, multipart and YAML errors, missing terrain, incompatible contours, and an unaffected preset render after a custom request.
+- Opened the disposable service's local `/docs` in Chromium on Windows and submitted both requests through **Try it out**. Selecting `street` returned `route-street.png`. Clearing the preset selector to `--` and choosing the YAML returned `route-custom.png`. Both returned HTTP 200, the expected PNG signature and their respective `X-Map-Style` values. The OpenAPI form supplies valid example dimensions. Clearing the four page overrides uses the style's own page.
+- Verified and restored a retained **0.4.0** synthetic pack with **67 payload files, 889,612 bytes**. The second disposable Compose project used a fresh database and data root and mounted the old pack read-only at `/prior-pack`. The commands below ran inside its GIS container. After restarting the container, `python -m tests.acceptance.pack_probe` reproduced the archived pre-export catalog, reverse lookup and topographic PNG SHA-256 exactly (`cmp` on the JSON results).
+
+```sh
+python -m local_gis.cli pack verify /prior-pack
+python -m local_gis.cli pack restore /prior-pack --dry-run
+python -m local_gis.cli pack restore /prior-pack
+```
+
+All validation used synthetic data. The live country installation was outside this release check. Client documentation and handoff examples are scheduled for prompt 20.
+
 ## Prompt 18 · Calibration and Europe acceptance
 
 The operator authorized Czechia and Slovenia alongside the existing mainland Portugal and Montenegro installation. The dated Geofabrik extracts (2026-12-22) shared OSM revision 13. Czechia published DEM/contours/hillshade revisions 14/15/16, Slovenia 17/18/19. Both pre-existing area inventory objects matched their pre-import snapshots in full, including ready revisions 1/9/10/11 and 5/6/7/8 respectively. The calibration used the 30 m grid and 20 m contours.

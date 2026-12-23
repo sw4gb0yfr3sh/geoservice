@@ -34,8 +34,9 @@ def register_track(app, settings, error_model):
         settings = installation.active()
         deadline = monotonic() + settings.track_timeout_seconds
         try:
-            payload, fields = await read_upload(request, settings, max_fields=1, field_bytes=OPTIONS_BYTES,
-                                                timeout=settings.track_timeout_seconds)
+            payload, fields, _ = await read_upload(
+                request, settings, max_fields=1, field_bytes=OPTIONS_BYTES, timeout=settings.track_timeout_seconds,
+            )
         except LookupFailure as exc:
             if exc.code == "upload_timeout":
                 raise LookupFailure(503, "track_timeout", "Retry with a shorter upload.") from None
