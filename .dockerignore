@@ -21,3 +21,4 @@
 !.git/refs/heads/**
 !.git/packed-refs
 !config/country-choices.json
+!geoservice_handoff_API_guide.md

@@ -277,13 +277,15 @@ The server counts streamed body bytes, including chunked uploads. The total body
 
 ## POST /maps/gpx
 
-Send one multipart file named `gpx` and two required text fields, `style` and `format`. On success the body is the finished map. On failure it is a JSON object with `code` and `message`. A filename or URL cannot substitute for the uploaded XML. Coordinates come from GPX track points, in document order. The map uses only their geometry. Untimed points, multiple segments and single-point tracks are supported. Waypoints and planned routes are ignored.
+Send multipart/form-data with the `gpx` file, the `format` text field and exactly one of `style` and `style_file`. Send a client style with every request that uses it. On success the body is the finished map. On failure it is a JSON object with `code` and `message`. A filename or URL cannot substitute for the uploaded XML. Coordinates come from GPX track points, in document order. The map uses only their geometry. Untimed points, multiple segments and single-point tracks are supported. Waypoints and planned routes are ignored.
 
-| Text field | Accepted values and defaults |
+| Multipart field | Accepted values and defaults |
 | --- | --- |
-| `style` | Required. `minimalist`, `topographic`, `street`, `monochrome`. |
+| `gpx` | Required GPX file part. |
+| `style_file` | File part in place of `style`. Complete UTF-8 version 1 style, `id: custom`, at most 65,536 bytes. The service ignores the filename and MIME type. |
+| `style` | Preset ID in place of `style_file`. `minimalist`, `topographic`, `street`, `monochrome`. |
 | `format` | Required. `png`, `svg`, `pdf`. |
-| `width_px`, `height_px`, `dpi` | Optional integer overrides. Each side 256–8192 px, 72–600 DPI, at most 16 million pixels. Leave 90 × 90 mm within preset margins and enough space for the actual title, labels and source credits. Defaults come from the style. |
+| `width_px`, `height_px`, `dpi` | Optional integer overrides. Each side 256–8192 px, 72–600 DPI, at most 16 million pixels. Leave 90 × 90 mm within the style’s margins and enough space for the actual title, labels and source credits. Defaults come from the style. |
 | `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Applies to the default route extent. Read the actual EPSG code from the response. |
 | `extent` | Optional `route` (default) or `country`. Country fits the selected installed country or subarea and the entire route in EPSG:3035, including mainland-only coverage when appropriate. |
 | `padding_m` | Optional 10–50000 m on each side in the selected map CRS. The extent is further expanded to preserve aspect and keep markers within the map frame. |
@@ -296,15 +298,24 @@ curl -fsS -D outputs/map.headers http://127.0.0.1:8000/maps/gpx \
   -F 'style=street' -F 'format=pdf' -F 'title=Lisboa' -o outputs/route.pdf
 ```
 
+Save the complete style from the handoff guide as `custom.yaml` in your working directory. Form text fields override individual `page` values, and the service validates the resulting page. [Working style file](../geoservice_handoff_API_guide.md#working-style-file)
+
+```bash
+curl -fsS -D outputs/custom.headers http://127.0.0.1:8000/maps/gpx \
+  -F 'gpx=@tests/fixtures/map-track.xml' -F 'style_file=@custom.yaml' \
+  -F 'format=svg' -F 'padding_m=300' -o outputs/custom.svg
+```
+
 ```python
 from pathlib import Path
 import httpx
 
-with open("tests/fixtures/map-track.xml", "rb") as track:
+with open("tests/fixtures/map-track.xml", "rb") as track, open("custom.yaml", "rb") as style:
     response = httpx.post(
         "http://127.0.0.1:8000/maps/gpx",
-        files={"gpx": ("route.gpx", track, "application/gpx+xml")},
-        data={"style": "minimalist", "format": "svg", "padding_m": "300"},
+        files={"gpx": ("route.gpx", track, "application/gpx+xml"),
+               "style_file": ("style.yaml", style, "application/yaml")},
+        data={"format": "svg", "padding_m": "300"},
         timeout=75,
     )
 response.raise_for_status()
@@ -313,25 +324,28 @@ Path("outputs/route.svg").write_bytes(response.content)
 print(response.headers["X-Map-Sources"], response.headers["X-Map-Warnings"])
 ```
 
-**Success headers.** HTTP 200 has `Content-Type` of `image/png`, `image/svg+xml` or `application/pdf`, a fixed safe attachment filename such as `route-street.pdf`, and `Cache-Control: no-store`. The client controls retention of the resulting map and its geographic metadata.
+**Success headers.** HTTP 200 has `Content-Type` of `image/png`, `image/svg+xml` or `application/pdf`, a fixed safe attachment filename such as `route-street.pdf` or `route-custom.svg`, and `Cache-Control: no-store`. The client controls retention of the resulting map and its geographic metadata.
 
 | Header | Meaning |
 | --- | --- |
 | `X-Map-CRS`, `X-Map-Bbox` | The actual EPSG code and comma-separated west,south,east,north in projected metres, rounded to the millimetre. |
 | `X-Map-Detail` | `detailed` or `overview`. Country extents and nominal scales of 1:250,000 or smaller use generalized layers. |
 | `X-Map-Frame` | Comma-separated left,top,width,height of the map rectangle in nominal output pixels from the top left of the page. Bbox applies to this rectangle. |
-| `X-Map-Style`, `X-Map-Sources` | Applied preset and compact JSON of component revision IDs and the selected coverage version. Use `/datasets` for provenance. |
+| `X-Map-Style`, `X-Map-Sources` | Applied preset ID or `custom`, and compact JSON of component revision IDs and the selected coverage version. Use `/datasets` for provenance. |
 | `X-Map-Warnings` | Empty, or comma-separated codes. `partial_track_coverage` and `partial_frame_coverage` indicate geometry or page extent beyond the supported mask. `partial_terrain` means the raster footprint or sampled valid pixels only partly cover the frame. `missing_<layer>` indicates an absent optional OSM layer reference. `no_visible_context` identifies an extent with no drawable local basemap features. |
 
 To render the fixture route in mainland context, add `-F extent=country` to the curl example above. For a wider local view keep `extent=route` and increase `padding_m`. When several installed masks intersect the route, published OSM takes precedence, then full route coverage, start point coverage, smaller area and canonical ID. The response can report `partial_frame_coverage` for the sea or neighboring countries on a whole-country page. Enabled contours produce `contours_hidden_at_overview_scale` when generalized detail is active. The legend lists the layers drawn. A legacy OSM revision without overview tables returns HTTP 503 `overview_unavailable`. The operator can add the indexed layers locally with `docker compose exec -T gis python -m local_gis.cli datasets build-overview europe/pt/mainland`. [Overview symbols, labels and terrain](map-styles.md#country-overviews)
 
-A track must intersect an installed area mask. A partially covered track retains its full geometry. Route extents accept at most 900 km of unpadded route span per axis. All final frames, including padding and aspect fitting, must fit within 4,500 km per axis. Country extents use this larger limit for the route and mask together. An oversized frame returns HTTP 422 `map_extent`. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. Enabled terrain requires a ready matching revision. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
+A track must intersect an installed area mask. A partially covered track retains its full geometry. Route extents accept at most 900 km of unpadded route span per axis. All final frames, including padding and aspect fitting, must fit within 4,500 km per axis. Country extents use this larger limit for the route and mask together. An oversized frame returns HTTP 422 `map_extent`. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. A visible contour or hillshade layer requires the DEM and the matching derived component. Both can be hidden for an OSM-only custom map. In `GET /datasets`, find the region and its ready `contours` dataset, then read `active.layers[0].base_interval_m`. The displayed interval must be a whole multiple of that value. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
 
-One render is admitted at a time in the single API process. GPX byte, XML element, nesting and point limits match the track endpoint. The streaming multipart cap is `GPX_MAX_BYTES` plus 20 KiB for fields and framing. Each text part is limited to 4 KiB. Upload and renderer each have a deadline of `RENDER_TIMEOUT_SECONDS` (default 60, range 1–300). The offscreen subprocess uses a private temporary directory, local Qt resources, a 4 GiB virtual memory ceiling and a 64 MiB per-file ceiling. The parent terminates overdue workers and cleans up request data and output. Service logs identify error types and code locations without logging the GPX, title, bbox or uploaded filename.
+One render is admitted at a time in the single API process. GPX byte, XML element, nesting and point limits match the track endpoint. The streaming multipart cap is `GPX_MAX_BYTES` plus 64 KiB for the independently limited style file and 20 KiB for fields and framing. Each text part is limited to 4 KiB. Upload and renderer each have a deadline of `RENDER_TIMEOUT_SECONDS` (default 60, range 1–300). The offscreen subprocess uses a private temporary directory, local Qt resources, a 4 GiB virtual memory ceiling and a 64 MiB per-file ceiling. The parent terminates overdue workers and cleans up request data and output. Service logs identify error types and code locations without logging GPX, YAML, validation messages, title, bbox or uploaded filenames.
 
 | HTTP | Action |
 | --- | --- |
-| 413 | For `upload_limit`, `xml_limit` or `point_limit`, reduce the input. For `map_pixel_limit` or `map_feature_limit`, reduce dimensions or map detail as indicated. |
-| 415 / 422 | Use multipart with the documented fields. Check `invalid_map_options`, `invalid_gpx`, `empty_track`, `outside_coverage`, `route_extent`, `title_too_long` or `layout_too_small` for the required correction. |
+| 413 | For `style_limit`, reduce the YAML to at most 64 KiB. For `upload_limit`, `xml_limit` or `point_limit`, reduce the input. For `map_pixel_limit` or `map_feature_limit`, reduce dimensions or map detail as indicated. |
+| 415 | `multipart_required`. Send multipart/form-data. |
+| 422 | `invalid_multipart` includes duplicate or text-only `style_file`. `invalid_map_options` includes both or neither style source and invalid page overrides. For `invalid_custom_style`, fix the indicated field or YAML line (one-line message, at most 300 characters). For `incompatible_contours`, correct the upload’s contour interval. |
+| 422 | Check `invalid_gpx`, `empty_track`, `outside_coverage`, `route_extent`, `title_too_long` or `layout_too_small` for the required correction. |
 | 429 | `renderer_busy`. Retry after the active job. |
-| 503 | Check the named missing component with `datasets status`. For `invalid_style` or `incompatible_contours`, validate the preset against the active contour base. Check raster coverage for `terrain_outside_raster` or `terrain_nodata`. On `render_timeout` or `upload_timeout`, submit a smaller job. For `renderer_failed`, `layer_failed`, `export_failed`, `font_unavailable` or `map_database_unavailable`, check service logs, local resources and published layers. |
+| 503 | Check the named missing component with `datasets status`. For `dem_unavailable`, `contours_unavailable` or `hillshade_unavailable`, hide the affected upload layers or ask the operator to install the component. For `invalid_style` or `incompatible_contours` with HTTP 503, the operator repairs the preset or its data. Check raster coverage for `terrain_outside_raster` or `terrain_nodata`. On `render_timeout` or `upload_timeout`, submit a smaller job. For `renderer_failed`, `layer_failed`, `export_failed`, `font_unavailable` or `map_database_unavailable`, check service logs, local resources and published layers. |
+| 500 | `internal_error`. Report the unexpected failure to the operator. |

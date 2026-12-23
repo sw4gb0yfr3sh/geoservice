@@ -102,8 +102,8 @@ def register_maps(app, settings, error_model):
 
     responses[200]["headers"]["X-Map-Style"]["description"] = "Selected preset ID or custom for an uploaded style."
     responses[413]["description"] = "GPX, style_file (style_limit), pixel or feature limit exceeded."
-    responses[422]["description"] = "Invalid multipart, map options, custom style or custom contour interval."
-    responses[503]["description"] = "Required local data, installed preset or renderer unavailable."
+    responses[422]["description"] = "invalid_multipart for incorrect parts, invalid_map_options for conflicting or missing style sources or invalid overrides, invalid_custom_style for YAML validation, incompatible_contours for an uploaded interval. GPX and extent errors also use 422."
+    responses[503]["description"] = "Required local data or renderer unavailable. invalid_style identifies a broken preset. incompatible_contours on a preset requires operator repair."
 
     installation = settings
 

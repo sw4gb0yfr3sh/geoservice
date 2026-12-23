@@ -9,7 +9,9 @@ The four files in `styles/` are both the editable presets and the complete worke
 | [street](../styles/street.yaml) | Identify streets and nearby places | Building footprints, stronger road hierarchy, street and place labels, blue route; POI markers available on demand |
 | [monochrome](../styles/monochrome.yaml) | Print on a grayscale device | Neutral fills, line weights, dark dashed core on white casing, circle and square endpoints |
 
-## Validate and reload
+## Edit a preset on the server
+
+An operator edit applies to subsequent requests from every client selecting that preset.
 
 From the checkout, build once to install the code for this stage. Compose mounts the host's `styles/` directory read-only inside the GIS container. Edit the host files. Each call to the loader reads the file again, including after an editor replaces it by rename. An invalid edit produces an error on the next load. Set `STYLE_SOURCE_DIR` in the Compose environment file and recreate the GIS service to bind a different host directory. The trusted process setting `STYLES_DIR` points to the directory inside the container.
 
@@ -22,13 +24,17 @@ docker compose exec -T gis python -m local_gis.cli styles validate topographic -
 
 With a database connection the first two validation commands read the current catalog. If contours are ready, each enabled contour layer must be compatible with the published base. If the component is absent or stale, the command explicitly reports a schema-only check. Supplying `--base-interval-m` (integer 1–1000 m) checks a proposed base offline. A successful validation checks configuration. At render time a visible terrain layer also requires its ready revision and matching DEM. Enable hillshade only when its matching raster is available. The [terrain import guide](../README.md#import-mainland-elevation-and-contours) covers generating these products.
 
-A failing command exits nonzero. Correct the reported key, field or interval and run it again. The only selectable IDs are the four filenames above without extensions. Use a single UTF-8 YAML document up to 64 KiB, literal string keys, decimal numbers, lowercase booleans and quoted six-digit colors. Unknown keys, duplicate mapping keys or layer IDs, symlink files, explicit YAML tags, anchors, aliases and merges are rejected. The loader bounds nesting and parsing events. There are no style fields for expressions, provider URIs, fonts on disk or external assets.
+A failing command exits nonzero. Correct the reported key, field or interval and run it again. The `style` form field and CLI accept the four preset filenames above without extensions. Use a single UTF-8 YAML document up to 64 KiB, literal string keys, decimal numbers, lowercase booleans and quoted six-digit colors. Unknown keys, duplicate mapping keys or layer IDs, symlink files, explicit YAML tags, anchors, aliases and merges are rejected. The loader bounds nesting and parsing events. There are no style fields for expressions, provider URIs, fonts on disk or external assets.
+
+## Send a custom style
+
+A client can copy a preset, change its ID to `custom`, and edit it locally. Send the complete YAML as the `style_file` **file part** alongside `gpx` and `format`, omitting the `style` field. The upload uses the same strict schema and 64 KiB limit as a preset. Its settings apply to that request and the service discards them afterward. Every visible terrain layer needs its installed source. Choose a multiple of the ready contour dataset’s `active.layers[0].base_interval_m`. [Standalone example and schema reference](../geoservice_handoff_API_guide.md#send-a-custom-style) · [Request fields and errors](api.md#post-mapsgpx)
 
 ## Label languages and fonts
 
 The four presets follow the selected area’s first configured language. A generic area uses the imported name. To prefer the native name everywhere, set `label_theme.field: name`. For a particular translation set, for example, `field: name:el` (Greek), `field: name:sr` (Serbian), or `field: name:cnr` (Montenegrin). Missing or empty translations fall back to the imported name. Features without a usable caption can still draw a symbol.
 
-Allowed language suffixes are **be bg bs ca cnr cs cy da de el en es et eu fi fr ga gl hr hu is it lb lt lv mk mt nb nl nn no pl pt ro ru sk sl sq sr sv tr uk**. Use lowercase characters and the exact `name:` prefix. The allowlist applies to map presets. Point and track clients have their own `lang` parameter.
+Allowed language suffixes are **be bg bs ca cnr cs cy da de el en es et eu fi fr ga gl hr hu is it lb lt lv mk mt nb nl nn no pl pt ro ru sk sl sq sr sv tr uk**. Use lowercase characters and the exact `name:` prefix. The allowlist applies to presets and uploads. Point and track clients have their own `lang` parameter.
 
 The image pins DejaVu Sans, Serif and Sans Mono. All three cover the Latin Extended, Greek and Cyrillic characters used by the fixtures. PDF embeds font subsets and SVG references the selected family. For the same SVG metrics on another machine, install the same DejaVu family. The package license and redistribution notice ship under `/usr/share/doc/fonts-dejavu-core/copyright`. [Debian DejaVu packages and copyright](https://packages.debian.org/trixie/fonts-dejavu-core)
 
@@ -53,7 +59,7 @@ route:
 
 ## Renderer contract
 
-Each request reads the current preset once. The subprocess checks its enabled contour interval against the published base and reads the data and credits from one repeatable-read catalog snapshot. PyQGIS renders the local basemap and PAL labels. A Qt painter places the route above those labels and prints the title, key, scale, north arrow and credits on the same page. PNG, SVG and PDF use the same measured map frame. [QGIS custom painter job](https://api.qgis.org/api/3.40/classQgsMapRendererCustomPainterJob.html)
+Each request validates its selected preset or uploaded style. The subprocess checks its enabled contour interval against the published base and reads the data and credits from one repeatable-read catalog snapshot. PyQGIS renders the local basemap and PAL labels. A Qt painter places the route above those labels and prints the title, key, scale, north arrow and credits on the same page. PNG, SVG and PDF use the same measured map frame. [QGIS custom painter job](https://api.qgis.org/api/3.40/classQgsMapRendererCustomPainterJob.html)
 
 | YAML fields | Mapping to PyQGIS behavior |
 | --- | --- |
@@ -75,7 +81,7 @@ Each request reads the current preset once. The subprocess checks its enabled co
 
 **Layer sources.** `landcover` and `buildings` use the corresponding OSM polygons. `water_lines` and `water_areas` split the water layer by geometry dimension. `roads` uses road linework; `admin` strokes polygon boundaries. For `places` and `pois`, use source points or a representative point on each non-point feature for the marker and point label. Use fixed, internal field mappings for classes: the source `class` column for ordinary OSM layers and the text `admin_level` for admin outlines. The adjacent `classes` comment in each layer lists every accepted key. Query parameters carry values, and provider identifiers come from the trusted catalog.
 
-**Request precedence.** Page values in the chosen YAML are the defaults. The renderer calls `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the preset setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. Class rules, fonts, source credits, layer lists and paths cannot be supplied by a map request.
+**Request precedence.** Page values in the chosen YAML are the defaults. The renderer calls `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the selected style’s setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. A complete upload can set class rules, listed fonts and layer order. Source credits and file paths are controlled by the service.
 
 ## Country overviews
 

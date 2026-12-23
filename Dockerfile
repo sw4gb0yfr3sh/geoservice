@@ -60,7 +60,7 @@ COPY migrations/ migrations/
 COPY config/ config/
 COPY styles/ styles/
 COPY tests/ tests/
-COPY pyproject.toml geoservice.py geoservice.example.yaml ./
+COPY pyproject.toml geoservice.py geoservice.example.yaml geoservice_handoff_API_guide.md ./
 COPY geoservice.example.yaml /app/geoservice.yaml
 USER gis
 CMD ["python", "-m", "local_gis"]

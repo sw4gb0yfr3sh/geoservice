@@ -8,7 +8,7 @@ A self-hosted geographic backend for two independent clients. An EXIF/IPTC/XMP c
 | `GET /datasets` | Sources, coverage, revisions, layers, file paths and credits |
 | `GET /reverse-geocode` | Administrative areas, nearby named features and local DEM height |
 | `POST /geocode/track` | Ordered timestamp matches with GPX heights and independent geographic enrichment |
-| `POST /maps/gpx` | A projected map from one of four editable presets |
+| `POST /maps/gpx` | A projected map using a preset or a client-supplied YAML style |
 
 ```text
 Windows client → localhost:8000 → FastAPI (gis)
@@ -237,7 +237,7 @@ docker compose exec -T gis python -m local_gis.cli styles validate
 docker compose exec -T gis python -m local_gis.cli styles validate topographic --base-interval-m 20
 ```
 
-The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. The renderer reads the selected file on each request.
+The first command checks published contour spacing when available. The second checks a proposed base offline. [Editing examples and the PyQGIS renderer contract](docs/map-styles.md) describe route colors, layer ordering, contour labels, layout and mandatory attribution. Clients can also attach a complete version 1 YAML as `style_file` with `id: custom`. Send it instead of the `style` preset field on each request that uses it. [Standalone client guide and working YAML](geoservice_handoff_API_guide.md#send-a-custom-style)
 
 ## Render a GPX map
 

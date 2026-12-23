@@ -1,4 +1,6 @@
+import re
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 import yaml
@@ -6,7 +8,7 @@ from pydantic import ValidationError
 
 from local_gis.cli import main
 from local_gis.maps.schema import PRESETS, Contours
-from local_gis.maps.styles import DEFAULT_DIR, StyleError, load_style
+from local_gis.maps.styles import DEFAULT_DIR, StyleError, load_style, parse_style
 
 
 def test_shipped_presets():
@@ -145,10 +147,15 @@ def test_localized_label_allowlist(preset):
 
 @pytest.mark.parametrize("preset", PRESETS)
 def test_complete_preset_as_upload(preset):
-    from local_gis.maps.styles import parse_style
-
     raw = (DEFAULT_DIR / f"{preset}.yaml").read_bytes()
     uploaded = parse_style(raw.replace(f"id: {preset}".encode(), b"id: custom", 1), "custom")
     assert uploaded.model_dump(exclude={"id"}) == load_style(preset).model_dump(exclude={"id"})
     with pytest.raises(StyleError, match="Choose a preset"):
         load_style("custom")
+
+
+def test_handoff_style_example():
+    guide = Path(__file__).resolve().parents[2] / "geoservice_handoff_API_guide.md"
+    section = guide.read_text(encoding="utf-8").split("## Send a custom style\n", 1)[1]
+    example, = re.findall(r"^```yaml\n(.*?)^```$", section.split("\n## ", 1)[0], re.M | re.S)
+    assert parse_style(example.encode("utf-8"), "custom").id == "custom"
