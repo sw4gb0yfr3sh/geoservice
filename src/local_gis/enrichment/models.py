@@ -34,6 +34,7 @@ class Candidate(Feature):
 
 
 class Hierarchy(BaseModel):
+    mapping: str | None = Field(default=None, description="Curated area policy ID, generic for raw OSM levels, or null outside coverage.")
     country: Area | None = None
     country_code: str | None = None
     region: Area | None = None
@@ -41,7 +42,8 @@ class Hierarchy(BaseModel):
     district: Area | None = None
     municipality: Area | None = None
     parish: Area | None = None
-    locality: Feature | None = None
+    locality: Area | Feature | None = None
+    covering_place: Feature | None = Field(default=None, description="OSM settlement geometry covering this point.")
 
 
 class GPS(BaseModel):

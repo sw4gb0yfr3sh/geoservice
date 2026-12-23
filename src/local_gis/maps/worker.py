@@ -17,7 +17,7 @@ from qgis.core import (
 from qgis.PyQt.QtNetwork import QNetworkAccessManager
 
 from local_gis.db.crs import COUNTRY_CONTEXT_SRID, route_srid
-from local_gis.datasets.areas import storage_key
+from local_gis.datasets.areas import policy_for, storage_key
 from local_gis.config import Settings
 from local_gis.datasets.catalog import inventory
 from local_gis.db import SchemaError, check_schema, connect
@@ -37,6 +37,10 @@ def render(settings):
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         check_schema(conn)
         area, warnings = route_area(conn, segments)
+        if "field" not in style.label_theme.model_fields_set:
+            languages = policy_for(area).default_languages
+            if languages:
+                style.label_theme.field = "name:" + languages[0]
         region, = inventory(conn, settings.data_root, area=area).regions
         catalog = {d.component:d for d in region.datasets}
         visible = {l.id for l in style.layers if l.visible}
@@ -58,9 +62,11 @@ def render(settings):
         if "https://www.openstreetmap.org/copyright" not in credits[0]:
             credits.insert(0, "© OpenStreetMap contributors https://www.openstreetmap.org/copyright")
         credits.append(region.coverage.attribution)
-        sheet = Sheet(style, job["title"], "   •   ".join(dict.fromkeys(credits)))
+        credit_text = "   •   ".join(dict.fromkeys(credits))
+        country = job.get("extent") == "country"
+        sheet = Sheet(style, job["title"], credit_text, overview=country)
         try:
-            srid = COUNTRY_CONTEXT_SRID if job.get("projection") == "country" else route_srid(segments)
+            srid = COUNTRY_CONTEXT_SRID if country or job.get("projection") == "country" else route_srid(segments)
         except ValueError as exc:
             raise LookupFailure(422, "route_extent", str(exc)) from None
         crs = QgsCoordinateReferenceSystem(f"EPSG:{srid}")
@@ -70,7 +76,18 @@ def render(settings):
             projected = [[tuple(transform.transform(QgsPointXY(*p))) for p in s] for s in segments]
         except QgsCsException:
             raise LookupFailure(422, "route_extent", "Use a route within the supported UTM frame.") from None
-        bbox, res = fit_extent(projected, style.page, sheet.frame, style.route)
+        bounds = None
+        if country:
+            bounds = conn.execute("""SELECT ST_XMin(g),ST_YMin(g),ST_XMax(g),ST_YMax(g)
+                FROM (SELECT ST_Transform(coverage,%s) g FROM regions WHERE region_id=%s) a""",
+                                  (srid, area)).fetchone()
+        bbox, res = fit_extent(projected, style.page, sheet.frame, style.route, bounds)
+        overview = country or res * style.page.dpi / .0254 >= 250_000
+        if overview:
+            sources.pop("contours", None)
+        if overview and not country:
+            sheet = Sheet(style, job["title"], credit_text, overview=True)
+            bbox, res = fit_extent(projected, style.page, sheet.frame, style.route)
         covered, = conn.execute("""SELECT ST_Covers(coverage,ST_Transform(ST_Segmentize(
             ST_MakeEnvelope(%s,%s,%s,%s,%s),5000),4326)) FROM regions WHERE region_id=%s""",
                                 (*bbox, srid, region.id)).fetchone()
@@ -81,9 +98,9 @@ def render(settings):
             for n in ("dem", "hillshade"):
                 if n in required:
                     terrain_coverage(root / catalog[n].active.layers[0].file, bbox, warnings, srid)
-        layers, keys = map_layers(conn, style, catalog, bbox, res, sheet.family, root, warnings, settings.map_feature_limit, srid)
-    export(Path("map"), job["format"], sheet, crs, projected, bbox, res, layers, keys)
-    return {"crs": crs.authid(), "sources": sources, "warnings": list(dict.fromkeys(warnings)), "bbox": bbox, "frame": sheet.frame.toRect().getRect()}
+        layers, keys = map_layers(conn, style, catalog, bbox, res, sheet.family, root, warnings, settings.map_feature_limit, srid, overview=overview, area=area)
+    export(Path("map"), job["format"], sheet, crs, projected, bbox, res, layers, keys, overview=overview)
+    return {"detail": "overview" if overview else "detailed", "crs": crs.authid(), "sources": sources, "warnings": list(dict.fromkeys(warnings)), "bbox": bbox, "frame": sheet.frame.toRect().getRect()}
 
 
 def main():

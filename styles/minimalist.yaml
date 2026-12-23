@@ -36,12 +36,13 @@ layout:  # Print furniture in the page interior. Visible corner items must occup
     color: "#333B38"  # Opaque #RRGGBB credit lettering. Contrast on attribution.background must reach 4.5:1.
     background: "#FFFFFB"  # Opaque #RRGGBB footer fill isolates credits from terrain and route; pair with color.
 label_theme:  # Shared map label typography. Each vector layer and contour tier has its own label switch.
-  field: name  # OSM text source only: name, name:pt or name:en. Localized keys fall back to name. Empty names are skipped.
+  # field: name:el  # Omit for the area language. Set name for native labels or name:<code> for a language in docs/map-styles.md. Missing translations use name.
   size_pt: 8  # OSM and contour label size, 6–24 pt; uses layout.font.
   color: "#333B38"  # Quoted #RRGGBB OSM and elevation label lettering; choose contrast against halo.
   halo_color: "#FFFFFB"  # Quoted #RRGGBB text buffer fill; applied only when halo_mm exceeds zero.
   halo_mm: 0.35  # Text buffer radius, 0–2 mm; 0 switches off the buffer for map labels.
   max_scale_denominator: 60000  # OSM labels draw at 1:N where N is at most this integer (100–10000000). Contours use tier thresholds.
+  overview_places_max_scale_denominator: 10000000  # Show enabled settlement labels on overview maps up to this 1:N scale (100–10000000).
   allow_overlap: false  # Boolean for map labels: false lets QGIS suppress collisions using priorities; true permits overlapping labels.
 layers:  # Bottom-to-top drawing sequence. Move whole entries; include all ten IDs exactly once. Route always follows.
   - id: landcover  # Layer selector. OSM land-cover polygons; default paints unlisted classes.
@@ -114,6 +115,9 @@ layers:  # Bottom-to-top drawing sequence. Move whole entries; include all ten I
       stroke: "#B5B8B1"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
       width_mm: 0.13  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.
     classes:  # Optional entries, required mapping ({} uses only symbol). Allowed: quoted 2, 6, 7, 8 (admin_level).
+      "2":  # Country outline, including the supported boundary on a subarea overview.
+        stroke: "#4C535D"  # Boundary ink in quoted #RRGGBB.
+        width_mm: 0.4  # Boundary stroke in print mm, 0.05–6.
       "6":  # Complete replacement symbol only for admin class 6; remove entry to use symbol.
         stroke: "#B5B8B1"  # Quoted #RRGGBB line or outline ink; applies only to this symbol.
         width_mm: 0.28  # Stroke thickness in print mm, 0.05–6; independent of zoom and DPI.

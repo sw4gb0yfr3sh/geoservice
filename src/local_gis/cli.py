@@ -84,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--refresh-index", action="store_true")
     selection.add_argument("--replace-shared", action="store_true", help="retire omitted overlapping OSM members")
     selection.add_argument("--force", action="store_true", help="build a new revision from verified cached inputs")
+    datasets.add_parser("build-overview", help="add indexed overview layers to a legacy OSM revision offline").add_argument("region", type=canonical_id)
     terrain_selection = datasets.add_parser("terrain-selection", help="plan or publish terrain for installed area masks")
     terrain_selection.add_argument("areas", nargs="*", type=canonical_id, help="defaults to selected_areas")
     mode = terrain_selection.add_mutually_exclusive_group()
@@ -202,7 +203,30 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         with connect(settings) as conn:
             check_schema(conn)
-            if args.action == "check-updates":
+            if args.action == "build-overview":
+                from psycopg.types.json import Jsonb
+                from local_gis.datasets.osm_layers import CONTEXT, overview_layers
+                if not conn.execute("SELECT pg_try_advisory_xact_lock(71342106) AND "
+                                    "pg_try_advisory_xact_lock(71342103,hashtext(%s))",
+                                    (f"{args.region}/osm",)).fetchone()[0]:
+                    raise RuntimeError("An import or backup is running. Retry after it completes.")
+                row = conn.execute("""SELECT r.revision_id,r.layers FROM dataset_revisions r
+                    JOIN revision_areas a USING(revision_id) WHERE a.region_id=%s AND a.published
+                    AND a.component='osm' FOR UPDATE OF r""", (args.region,)).fetchone()
+                if not row:
+                    raise RuntimeError("Import OSM for the selected area first.")
+                revision, layers = row
+                expected = {"context_" + key for key in CONTEXT}
+                existing = {layer["name"] for layer in layers} & expected
+                if existing and existing != expected:
+                    raise RuntimeError("Incomplete overview inventory. Reimport OSM for this area.")
+                if not existing:
+                    conn.execute("SET LOCAL statement_timeout='2h'")
+                    additions = overview_layers(conn, f"osm_r{revision}")
+                    conn.execute("UPDATE dataset_revisions SET layers=%s WHERE revision_id=%s",
+                                 (Jsonb(layers + [layer.model_dump() for layer in additions]), revision))
+                print(f"Overview layers ready for OSM revision {revision}.")
+            elif args.action == "check-updates":
                 from local_gis.datasets.freshness import check_updates
                 outcome = check_updates(conn, settings, use_cache=False, area=args.region)
                 print("Freshness check:", outcome)
@@ -222,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
                         raise RuntimeError("Unknown installed area. Run datasets list.")
                     for entry in areas:
                         display(entry, detail=args.action == "status")
-        if args.action in ("load", "sync"):
+        if args.action in ("load", "sync", "build-overview"):
             sync_manifest(settings)
             print(f"Updated global/{storage_key(REGION)}/manifests/catalog.json")
     except KeyboardInterrupt:

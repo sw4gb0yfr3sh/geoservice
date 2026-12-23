@@ -17,6 +17,7 @@ from qgis.core import (
 from qgis.PyQt.QtGui import QColor, QFont
 
 from pyproj import Transformer
+from local_gis.datasets.osm_layers import CONTEXT
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import Areas, Contours, Dot, Fill, Hillshade, Points
 
@@ -50,7 +51,7 @@ def symbol(pen):
                                        "joinstyle": "round", "capstyle": "round"})
 
 
-def labels(layer, theme, family, opacity, priority, repeat_mm=None):
+def labels(layer, theme, family, opacity, priority, repeat_mm=None, distance_mm=0):
     text = QgsTextFormat()
     text.setFont(QFont(family))
     text.setSize(theme.size_pt)
@@ -67,6 +68,7 @@ def labels(layer, theme, family, opacity, priority, repeat_mm=None):
     pal.fieldName = "caption"
     pal.setFormat(text)
     pal.priority = priority
+    pal.dist = distance_mm
     placements = {Qgis.GeometryType.Point: Qgis.LabelPlacement.OrderedPositionsAroundPoint,
                   Qgis.GeometryType.Line: Qgis.LabelPlacement.Line,
                   Qgis.GeometryType.Polygon: Qgis.LabelPlacement.OverPoint}
@@ -86,7 +88,25 @@ def labels(layer, theme, family, opacity, priority, repeat_mm=None):
     layer.setLabelsEnabled(True)
 
 
-def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scale, tier=None, *, srid, source_srid):
+def overview_settlements(table):
+    # Rank within fixed print-sized cells. Nearby polygon/node representations of a
+    # settlement share one marker; villages with the same name elsewhere stay distinct.
+    return sql.SQL("""(
+        SELECT DISTINCT ON (floor(ST_X(p)/%(cell_w)s),floor(ST_Y(p)/%(cell_h)s)) *
+        FROM (SELECT f.*, ST_Transform(ST_PointOnSurface(f.geom),%(srid)s) p
+              FROM {table} f WHERE f.geom && (SELECT win FROM view_bounds)
+              AND (f.class='city' OR %(include_towns)s)
+              AND (f.osm_type='N' OR NOT EXISTS (
+                  SELECT FROM {table} n WHERE n.osm_type='N' AND n.name=f.name
+                  AND ST_DWithin(n.geom,f.geom,0.015)))) candidates
+        ORDER BY floor(ST_X(p)/%(cell_w)s),floor(ST_Y(p)/%(cell_h)s),
+                 (tags->>'capital' IN ('yes','2')) DESC NULLS LAST, (class='city') DESC,
+                 (CASE WHEN tags->>'population' ~ '^[0-9]{{1,10}}$'
+                       THEN (tags->>'population')::bigint END) DESC NULLS LAST,
+                 (osm_type='N') DESC, osm_id) settlements""").format(table=table)
+
+
+def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scale, tier=None, *, srid, source_srid, overview=False, mask_area=None):
     contour = isinstance(spec, Contours)
     kind = 1 if isinstance(spec, Points) else 3 if isinstance(spec, Areas) else 2
     geometry = {1: "MultiPoint", 2: "MultiLineString", 3: "MultiPolygon"}[kind]
@@ -99,6 +119,14 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
     box = sql.SQL("ST_Expand(ST_MakeEnvelope((b)[1],(b)[2],(b)[3],(b)[4],%(srid)s),%(tolerance)s*60)")
     box = sql.SQL("ST_Envelope(ST_Transform(ST_Segmentize({},5000),%(source_srid)s))").format(box)
     params["source_srid"] = source_srid
+    source = sql.Identifier(*table.split("."))
+    if overview and spec.id == "places":
+        source = overview_settlements(source)
+        params.update(cell_w=scale * .022, cell_h=scale * .010, include_towns=scale < 2_000_000)
+    if mask_area:
+        source = sql.SQL("""(SELECT ST_SimplifyPreserveTopology(coverage,0.002) geom,
+            name, jsonb_build_object('admin_level','2') tags FROM regions WHERE region_id=%(area)s) mask""")
+        params["area"] = mask_area
     if contour:
         pen = getattr(spec, tier)
         cls, caption = sql.SQL("''"), sql.SQL("elevation_m::text || ' m'")
@@ -111,15 +139,32 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
             labels(layer, style.label_theme, family, spec.opacity, 5, pen.repeat_mm)
     else:
         cls = sql.Identifier("admin_level" if spec.id == "admin" else "class")
-        caption = sql.SQL("coalesce(nullif(tags->>%(field)s,''),name)")
+        if overview and spec.id == "admin":
+            cls = sql.SQL("tags->>'admin_level'")
+        caption = sql.SQL("coalesce(nullif(tags->>%(field)s,''),nullif(name,''))")
         expr = sql.SQL("ST_Boundary(geom)" if spec.id == "admin" else
                        "ST_PointOnSurface(geom)" if kind == 1 else "geom")
         condition = sql.SQL("ST_Dimension(geom)=%(dim)s-1") if spec.id.startswith("water_") else sql.SQL("true")
+        if overview and spec.id == "water_areas":
+            # Keep water surfaces occupying at least four output pixels.
+            params["min_area"] = (8 * tolerance) ** 2
+            condition += sql.SQL(" AND ST_Area(ST_Transform(geom,%(srid)s)) >= %(min_area)s")
+        if overview and scale >= 2_500_000 and spec.id == "roads":
+            condition = sql.SQL("class IN ('motorway','trunk')")
         categories = [QgsRendererCategory(key, symbol(value), key) for key, value in spec.classes.items()]
         categories.append(QgsRendererCategory(None, symbol(spec.symbol), "Other"))
+        if overview:
+            for category in categories:
+                marker = category.symbol()
+                if kind == 1:
+                    marker.setSize(marker.size() * .65)
+                elif spec.id in {"water_lines", "roads"}:
+                    marker.setWidth(marker.width() * .55)
         layer.setRenderer(QgsCategorizedSymbolRenderer("class", categories))
-        if spec.labels and scale <= style.label_theme.max_scale_denominator:
-            labels(layer, style.label_theme, family, spec.opacity, spec.priority)
+        max_scale = (style.label_theme.overview_places_max_scale_denominator
+                     if overview and spec.id == "places" else style.label_theme.max_scale_denominator)
+        if spec.labels and scale <= max_scale:
+            labels(layer, style.label_theme, family, spec.opacity, spec.priority, distance_mm=1.6 if overview and kind == 1 else 0)
     query = sql.SQL("""
         WITH view_bounds AS MATERIALIZED (SELECT {box} AS win FROM (SELECT %(box)s::float8[] b) v),
         clipped AS (SELECT {cls} AS category, {caption} AS caption,
@@ -129,7 +174,7 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
                ST_Transform(part,%(srid)s),%(tolerance)s))) FROM clipped
         WHERE NOT ST_IsEmpty(part) LIMIT %(limit)s
     """).format(box=box, cls=cls, caption=caption, expr=expr,
-                                      table=sql.Identifier(*table.split(".")), condition=condition)
+                                      table=source, condition=condition)
     count = 0
     with conn.cursor(name="map_features") as cur:
         cur.execute(query, params)
@@ -172,16 +217,40 @@ def terrain_coverage(path, bbox, warnings, srid):
             warnings.append("partial_terrain")
 
 
-def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings, limit, srid):
+OVERVIEW_TABLES = {
+    "admin": ("countries",), "water_areas": ("major_water",),
+    "water_lines": ("major_water", "coastline"), "roads": ("major_roads",),
+    "places": ("major_places",),
+}
+
+
+def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings, limit, srid, *, overview, area):
     layers, keys = [], []
     tables = {layer.name: layer.table for layer in catalog["osm"].active.layers}
     scale = metre_per_px * style.page.dpi / .0254
+    if overview and any("context_" + key not in tables for key in CONTEXT):
+        raise LookupFailure(503, "overview_unavailable", f"Run datasets build-overview {area} and retry.")
     for spec in style.layers:
-        if not spec.visible:
+        if not spec.visible and not (overview and spec.id == "admin"):
             continue
         if isinstance(spec, Hillshade):
             path = root / catalog["hillshade"].active.layers[0].file
-            if path.suffix == ".vrt":
+            if overview:
+                # A page-sized raster cutline also works for SVG viewers with limited
+                # painter clipping. Keep the published VRT and its tiles read-only.
+                cutline, = conn.execute("""SELECT ST_AsText(ST_SimplifyPreserveTopology(
+                    ST_Transform(coverage,%s),%s)) FROM regions WHERE region_id=%s""",
+                                        (srid, metre_per_px * .25, area)).fetchone()
+                destination = Path.cwd() / "overview-shade.tif"
+                with gdal.ExceptionMgr(), gdal.Warp(
+                    str(destination), str(path), format="GTiff", dstSRS=f"EPSG:{srid}",
+                    outputBounds=bbox, width=round((bbox[2] - bbox[0]) / metre_per_px),
+                    height=round((bbox[3] - bbox[1]) / metre_per_px), cutlineWKT=cutline,
+                    cutlineSRS=f"EPSG:{srid}", dstNodata=0, resampleAlg="near",
+                ):
+                    pass
+                path = destination
+            elif path.suffix == ".vrt":
                 # QGIS asks GDAL to cache display statistics. A VRT can persist
                 # those into its XML even when opened for reading. Give each job
                 # a private VRT with the same trusted source tiles.
@@ -189,7 +258,10 @@ def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings,
                 for filename in vrt.iter("SourceFilename"):
                     filename.text = str((path.parent / filename.text).resolve())
                     filename.set("relativeToVRT", "0")
+                external_overview = Path(str(path) + ".ovr")
                 path = Path.cwd() / "hillshade.vrt"
+                if external_overview.is_file():
+                    Path(str(path) + ".ovr").symlink_to(external_overview)
                 vrt.write(path, encoding="utf-8")
             raster = QgsRasterLayer(str(path), "Hillshade", "gdal")
             if not raster.isValid():
@@ -200,24 +272,41 @@ def map_layers(conn, style, catalog, bbox, metre_per_px, family, root, warnings,
             layers.append(raster)
             keys.append(("Hillshade", None))
             continue
-        if isinstance(spec, Contours):
+        mask_area = None
+        if overview:
+            if spec.id == "contours":
+                warnings.append("contours_hidden_at_overview_scale")
+            sources = [(tables["context_" + name], None) for name in OVERVIEW_TABLES.get(spec.id, ())]
+            if spec.id == "admin" and (len(area.split("/")) == 3 or not any(
+                l.records for l in catalog["osm"].active.layers if l.name == "context_countries"
+            )):
+                mask_area = area
+        elif isinstance(spec, Contours):
             table = catalog["contours"].active.layers[0].table
-            tiers = [tier for tier in ("minor", "major") if getattr(spec, tier).visible]
+            sources = [(table, tier) for tier in ("minor", "major") if getattr(spec, tier).visible]
         else:
             name = "water" if spec.id.startswith("water_") else spec.id
             if name not in tables:
                 warnings.append("missing_" + name)
                 continue
-            table, tiers = tables[name], [None]
-        for tier in tiers:
+            sources = [(tables[name], None)]
+        for table, tier in sources:
             layer, count = vector_layer(conn, table, spec, bbox, metre_per_px * .25, limit,
-                                        style, family, scale, tier, srid=srid,
+                                        style, family, scale, tier, srid=srid, overview=overview,
+                                        mask_area=mask_area,
                                         source_srid=catalog["contours"].active.layers[0].srid if tier else 4326)
             limit -= count
             if count:
                 layers.append(layer)
                 label = tier.title() + " contours" if tier else spec.id.replace("_", " ").title()
-                keys.append((label, getattr(spec, tier) if tier else spec.symbol))
+                if overview and spec.id == "admin":
+                    label = "Country outline"
+                if overview and table.endswith(".context_coastline"):
+                    label = "Coastline"
+                pen = getattr(spec, tier) if tier else spec.symbol
+                if overview and spec.id == "admin":
+                    pen = spec.classes.get("2", pen)
+                keys.append((label, pen))
     if not layers:
         warnings.append("no_visible_context")
     return layers, keys

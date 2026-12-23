@@ -128,3 +128,16 @@ def test_cli(monkeypatch, capsys):
     assert capsys.readouterr().out.count("Valid ") == 4
     assert main(["styles", "validate", "topographic", "--base-interval-m", "30"]) == 1
     assert "generated 30 m" in capsys.readouterr().err
+
+
+def test_localized_label_allowlist(preset):
+    from local_gis.datasets.areas import configured
+    from local_gis.maps.schema import LabelTheme
+
+    theme = load_style("topographic", preset.parent).label_theme.model_dump()
+    for policy in configured().values():
+        for language in policy.default_languages:
+            assert LabelTheme(**(theme | {"field": "name:" + language})).field == "name:" + language
+    for field in ("name:xx", "name:EL", "name:", "name:sr;name", "name:en-US", "alt_name"):
+        with pytest.raises(ValidationError):
+            LabelTheme(**(theme | {"field": field}))

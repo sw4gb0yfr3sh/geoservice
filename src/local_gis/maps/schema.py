@@ -105,7 +105,8 @@ class Layout(Model):
 
 
 class LabelTheme(Model):
-    field: Literal["name", "name:pt", "name:en"]
+    field: Annotated[str, Field(pattern=r"^name(?::(be|bg|bs|ca|cnr|cs|cy|da|de|el|en|es|et|eu|fi|fr|ga|gl|hr|hu|is|it|lb|lt|lv|mk|mt|nb|nl|nn|no|pl|pt|ro|ru|sk|sl|sq|sr|sv|tr|uk))?$")] = "name"
+    overview_places_max_scale_denominator: Denominator = 5_000_000
     size_pt: TextSize
     color: Color
     halo_color: Color

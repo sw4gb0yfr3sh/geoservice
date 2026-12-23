@@ -210,3 +210,66 @@ def test_rejections(isolated):
         ({"style": "../street"}, "invalid_map_options"), ({"url": "external"}, "invalid_map_options")]:
         response = post(client, **options)
         assert response.status_code == 422 and response.json()["code"] == code
+
+
+def test_multilingual_labels_and_overview(isolated, monkeypatch, tmp_path):
+    root = ElementTree.fromstring((FILES / "mainland.osm.xml").read_bytes())
+    # Three separated rows. The third uses an empty translation and exercises native fallback.
+    for i, (native, translation) in enumerate([("South", "Αθήνα"), ("Central", "Жабљак"), ("Český", "")]):
+        node = ElementTree.Element("node", id=str(410 + i), lat=str(38.7205 + i * .0045), lon="-9.142")
+        for key, value in (("place", "town"), ("name", native), ("name:pt", "Nome local" if i == 0 else ""),
+                           ("name:sr", translation)):
+            ElementTree.SubElement(node, "tag", k=key, v=value)
+        root.insert(0, node)
+    root[:] = sorted(root, key=lambda e: (("node", "way", "relation").index(e.tag), int(e.get("id"))))
+    xml = tmp_path / "labels.osm"
+    ElementTree.ElementTree(root).write(xml, encoding="utf-8")
+    pbf = tmp_path / "labels.osm.pbf"
+    subprocess.run(["osmium", "cat", xml, "-o", pbf], check=True)
+    assert main(fixture.COMMAND + ["osm", "--from-local", str(pbf)]) == 0
+    data = yaml.safe_load((DEFAULT_DIR / "street.yaml").read_text())
+    for layer in data["layers"]:
+        layer["visible"] = layer["id"] == "places"
+    data["label_theme"].update(field="name:sr", color="#F000FF", size_pt=16)
+    data["page"].update(width_px=1200, height_px=900, dpi=120)
+    (tmp_path / "street.yaml").write_text(yaml.safe_dump(data))
+    monkeypatch.setenv("STYLES_DIR", str(tmp_path))
+    client = TestClient(create_app(isolated))
+    for fmt in ("png", "pdf", "svg"):
+        response = post(client, fmt=fmt, title="")
+        assert response.status_code == 200 and response.headers["X-Map-Detail"] == "detailed"
+        (tmp_path / f"labels.{fmt}").write_bytes(response.content)
+    text = " ".join(ElementTree.parse(tmp_path / "labels.svg").getroot().itertext())
+    assert all(name in text for name in ("Αθήνα", "Жабљак", "Český"))
+    subprocess.run([sys.executable, str(Path(__file__).with_name("check_glyphs.py")), tmp_path],
+                   check=True, timeout=30)
+    for field, expected in [(None, "Nome local"), ("name", "South")]:
+        if field is None:
+            del data["label_theme"]["field"]
+        else:
+            data["label_theme"]["field"] = field
+        (tmp_path / "street.yaml").write_text(yaml.safe_dump(data))
+        svg = post(client, fmt="svg", title="")
+        assert svg.status_code == 200 and expected in " ".join(ElementTree.fromstring(svg.content).itertext())
+    # Country bounds include all three mainland probes. The same route with a large
+    # padding switches to generalized sources automatically while retaining UTM.
+    with connect(isolated) as conn:
+        # Distinguish the two source tables while preserving the published catalog.
+        conn.execute("UPDATE osm_r1.places SET name='Detail-only sentinel', tags='{}'")
+    for fields, crs in [({"extent": "country"}, 3035), ({"padding_m": "50000"}, 32629)]:
+        response = post(client, fmt="svg", **fields)
+        assert response.status_code == 200, response.text[:300]
+        assert b"Detail-only sentinel" not in response.content
+        assert response.headers["X-Map-Detail"] == "overview"
+        assert response.headers["X-Map-CRS"] == f"EPSG:{crs}"
+        if "extent" in fields:
+            west, south, east, north = map(float, response.headers["X-Map-Bbox"].split(","))
+            project = Transformer.from_crs(4326, crs, always_xy=True)
+            for lon, lat in [(-9.14, 38.72), (-8.61, 41.15), (-7.93, 37.02)]:
+                x, y = project.transform(lon, lat)
+                assert west < x < east and south < y < north
+    remote = GPX.replace(b"</trkseg>", b'<trkpt lat="40" lon="115"/></trkseg>', 1)
+    oversized = post(client, gpx=remote, extent="country")
+    assert oversized.status_code == 422 and oversized.json()["code"] == "map_extent"
+    invalid = post(client, extent="europe")
+    assert invalid.status_code == 422 and invalid.json()["code"] == "invalid_map_options"

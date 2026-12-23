@@ -2,7 +2,7 @@
 
 Geoservice answers three questions for a client application: “What is at these coordinates?”, “Where was this track at the capture time?” and “Can I have a finished map of this track?” A client needs an HTTP connection to the service. It can run independently of PostGIS, GDAL, PyQGIS, the style files and the geographic data directory.
 
-This guide describes the **Local GIS API 0.3.0**. Set a base URL in the client. The examples use `GEOSERVICE_BASE_URL` as a **client-side** setting, defaulting to `http://127.0.0.1:8000`. There is no version prefix or API key. The deployed service provides its exact machine-readable contract at `GET /openapi.json` and offline reference pages at `/docs` and `/redoc`.
+This guide describes the **Local GIS API 0.4.0**. Set a base URL in the client. The examples use `GEOSERVICE_BASE_URL` as a **client-side** setting, defaulting to `http://127.0.0.1:8000`. There is no version prefix or API key. The deployed service provides its exact machine-readable contract at `GET /openapi.json` and offline reference pages at `/docs` and `/redoc`.
 
 ## Choose the call by the input you have
 
@@ -69,7 +69,9 @@ curl -fsS --get "$GEOSERVICE_BASE_URL/reverse-geocode" \
 
 A point result includes `raw_admin_levels` with source level/ID/name for each selected level. Curated policies map these to the named hierarchy fields, and generic countries only map country level 2. For overlapping masks the service prefers a published OSM membership, then a subarea, then smaller spheroidal area, then canonical ID. An automatic miss across multiple masks yields null region and coverage version. A point result has `region`, `coverage` (`inside` or `outside`), `coverage_version`, nullable `osm_revision`, `hierarchy`, `nearby[]`, nullable `elevation`, `metadata` and `warnings[]`. Read the coordinates from `metadata.gps.latitude` and `metadata.gps.longitude`. HTTP 200 outside the mask retains them, returns empty candidates and null place and elevation values, and includes `outside_coverage`. HTTP 503 `osm_unavailable` means the point is inside and OSM is unavailable. A missing DEM alone allows the point lookup to succeed.
 
-**Place fields.** In Portugal’s `hierarchy`, OSM administrative levels 2, 6, 7 and 8 supply `country`, `district`, `municipality` and `parish`. `country_code` comes from the mask. `region` prefers a covering level 4, then the district, with `region_kind` equal to `administrative_region`, `district` or null. `locality` requires a covering place polygon or a coincident place point. A returned area has `osm_type` (N/W/R), `osm_id`, nullable `name`, `admin_level` and nullable `border_type`. Localities have the first three fields. Missing levels are null. Shared boundaries count as contained. The smallest covering area at the level wins, then source type and numeric ID break ties. Warnings include `overlapping_admin`, `unnamed_admin` and `missing_municipality`.
+**Place fields.** Both enrichment routes identify the applied policy in `hierarchy.mapping` and preserve covering OSM levels in `raw_admin_levels`. [Country semantics and metadata mapping](docs/api.md#get-reverse-geocode)
+
+In Portugal’s `hierarchy`, OSM administrative levels 2, 6, 7 and 8 supply `country`, `district`, `municipality` and `parish`. `country_code` comes from the mask. `region` prefers a covering level 4, then the district, with `region_kind` equal to `administrative_region`, `district` or null. `locality` requires a covering place polygon or a coincident place point. A returned area has `osm_type` (N/W/R), `osm_id`, nullable `name`, `admin_level` and nullable `border_type`. Localities have the first three fields. Missing levels are null. Shared boundaries count as contained. The smallest covering area at the level wins, then source type and numeric ID break ties. Warnings include `overlapping_admin`, `unnamed_admin` and `missing_municipality`.
 
 **Nearby features.** Up to 20 named POIs and natural features carry `osm_type`, `osm_id`, `feature_class`, `name` and spheroidal `distance_m` to the geometry. Ties use type and ID. A containing polygon can be zero metres away. Name selection tries the requested language, its base language, the original name and then the area’s configured languages. Preserve accents and treat nearby names as candidates for review.
 
@@ -148,14 +150,15 @@ The same `metadata` object is returned by a point lookup and inside a matched it
 
 ## POST /maps/gpx — render a map
 
-Send **multipart/form-data** with one `gpx` file and distinct plain-text fields. Unlike the batch endpoint there is **no `options` JSON field**. The service uses track geometry in document order, preserves segment breaks, and supports untimed and single-point tracks. Rendering requires an intersection with an installed area mask. A partly covered track retains its full geometry. A wholly outside track or an excessive projected span (over 900 km) gives HTTP 422.
+Send **multipart/form-data** with one `gpx` file and distinct plain-text fields. Unlike the batch endpoint there is **no `options` JSON field**. The service uses track geometry in document order, preserves segment breaks, and supports untimed and single-point tracks. Rendering requires an intersection with an installed area mask. A partly covered track retains its full geometry. A wholly outside track returns HTTP 422. Route extent allows 900 km per axis before padding. Every fitted frame has a 4,500 km per-axis limit.
 
 | Form field | Values |
 | --- | --- |
 | `style` | Required preset ID. `minimalist` emphasizes the route, `street` roads and buildings, `monochrome` grayscale print, `topographic` relief and contours. |
 | `format` | Required: `png` → `image/png`, `svg` → `image/svg+xml`, `pdf` → `application/pdf`. |
 | `width_px`, `height_px`, `dpi` | Optional integers, each side 256–8192 px and 72–600 DPI. Product ≤16 million pixels or the lower operator limit. Leave at least 90 × 90 mm within preset margins and enough space for title, credits and furniture. |
-| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Both fit the route. Read the actual EPSG code from the response. |
+| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Applies to route extents. Read the actual EPSG code from the response. |
+| `extent` | Optional `route` (default) or `country`. Country fits the installed mask and route together in EPSG:3035. |
 | `padding_m` | Optional 10…50000 metres per side in the selected map CRS. The extent expands further to preserve aspect and minimum extent. |
 | `title` | Optional single printable line, at most 120 characters. It must fit the page and the preset can hide it. |
 
@@ -173,6 +176,7 @@ On HTTP 200 the body is the finished file, with `Cache-Control: no-store` and a 
 | --- | --- |
 | `X-Map-Style`, `X-Map-Sources` | Applied preset and a compact JSON object of revision IDs for the used components plus the string `coverage` version. Parse sources as JSON. |
 | `X-Map-CRS`, `X-Map-Bbox` | The actual EPSG code and comma-separated west,south,east,north in **projected metres**. Do not interpret these as GPS coordinates. |
+| `X-Map-Detail` | `detailed` or `overview`. Country extents and small-scale route views use generalized local layers. |
 | `X-Map-Frame` | Comma-separated left,top,width,height in nominal page pixels from the top left. The bbox covers this map rectangle, excluding page furniture outside it. |
 | `X-Map-Warnings` | Empty string or comma-separated codes. `partial_track_coverage` or `partial_frame_coverage` means geometry or frame extends beyond the mask. `partial_terrain` means partial raster coverage. `missing_<layer>` and `no_visible_context` flag missing local basemap context. |
 

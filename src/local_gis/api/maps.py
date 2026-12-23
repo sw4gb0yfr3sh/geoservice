@@ -26,7 +26,8 @@ class MapOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     style: Preset
     format: Literal["png", "svg", "pdf"]
-    projection: Literal["local", "country"] = Field(default="local", description="Route-centred UTM or Europe LAEA country-context projection. Both fit the route.")
+    projection: Literal["local", "country"] = Field(default="local", description="Route-centred UTM or Europe LAEA country-context projection. Applies to route extents. Whole-country extents use EPSG:3035.")
+    extent: Literal["route", "country"] = Field(default="route", description="Fit the route, or fit the route and selected installed country/subarea in EPSG:3035. Country frames span at most 4500 km per axis.")
     width_px: PagePixels | None = None
     height_px: PagePixels | None = None
     dpi: PageDpi | None = None
@@ -80,11 +81,12 @@ def register_maps(app, settings, error_model):
     responses = {s: {"model": error_model} for s in (413, 415, 422, 429, 500, 503)}
     responses[200] = {"content": {v: {"schema": {"type": "string", "format": "binary"}} for v in MIME.values()},
                       "headers": {name: {"schema": {"type": "string"}} for name in
-                                  ("X-Map-CRS", "X-Map-Bbox", "X-Map-Frame", "X-Map-Style", "X-Map-Sources", "X-Map-Warnings")}}
+                                  ("X-Map-CRS", "X-Map-Detail", "X-Map-Bbox", "X-Map-Frame", "X-Map-Style", "X-Map-Sources", "X-Map-Warnings")}}
 
     responses[200]["headers"]["X-Map-CRS"]["description"] = (
         "Actual output EPSG code. Local maps use route-centred WGS84 UTM, country projection uses EPSG:3035."
     )
+    responses[200]["headers"]["X-Map-Detail"]["description"] = "overview for country extents or scale 1:250000 and smaller, otherwise detailed."
     responses[200]["headers"]["X-Map-Bbox"]["description"] = (
         "West,south,east,north in projected metres in X-Map-CRS."
     )
@@ -96,7 +98,7 @@ def register_maps(app, settings, error_model):
         if busy.locked():
             raise LookupFailure(429, "renderer_busy", "One map is in progress. Retry after it completes.")
         async with busy:
-            data, fields = await read_upload(request, settings, max_fields=8, field_bytes=4096,
+            data, fields = await read_upload(request, settings, max_fields=9, field_bytes=4096,
                                              timeout=settings.render_timeout_seconds)
             try:
                 opts = MapOptions.model_validate(fields)
@@ -112,14 +114,14 @@ def register_maps(app, settings, error_model):
             with tempfile.TemporaryDirectory(prefix="local-gis-map-") as work:
                 root = Path(work)
                 await run_in_threadpool((root / "input.gpx").write_bytes, data.getbuffer())
-                (root / "job.json").write_text(json.dumps({"style": style.model_dump(), "format": opts.format,
-                                                          "title": opts.title, "projection": opts.projection}))
+                (root / "job.json").write_text(json.dumps({"style": style.model_dump(exclude_unset=True), "format": opts.format,
+                                                          "title": opts.title, "projection": opts.projection, "extent": opts.extent}))
                 result = await run_worker(root, settings)
                 output = await run_in_threadpool((root / "map").read_bytes)
             return Response(output, media_type=MIME[opts.format], headers={
                 "Content-Disposition": f'attachment; filename="route-{style.id}.{opts.format}"',
                 "Cache-Control": "no-store", "X-Map-Style": style.id, "X-Map-CRS": result["crs"],
-                "X-Map-Frame": ",".join(map(str, result["frame"])),
+                "X-Map-Detail": result["detail"], "X-Map-Frame": ",".join(map(str, result["frame"])),
                 "X-Map-Bbox": ",".join(f"{n:.3f}" for n in result["bbox"]),
                 "X-Map-Sources": json.dumps(result["sources"], separators=(",", ":")),
                 "X-Map-Warnings": ",".join(result["warnings"])})

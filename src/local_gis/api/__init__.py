@@ -56,7 +56,7 @@ class Unavailable(Error):
 
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="Local GIS", version="0.3.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Local GIS", version="0.4.0", docs_url=None, redoc_url=None)
     app.mount("/assets", StaticFiles(directory=ASSETS, check_dir=False), name="assets")
 
     @app.get("/docs", include_in_schema=False)

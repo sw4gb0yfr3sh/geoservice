@@ -8,19 +8,25 @@ from qgis.PyQt.QtGui import (
     QPainterPath, QPdfWriter, QPen, QPolygonF,
 )
 from qgis.PyQt.QtSvg import QSvgGenerator
-from qgis.core import Qgis, QgsMapRendererCustomPainterJob, QgsMapSettings, QgsRectangle
+from qgis.core import Qgis, QgsGeometry, QgsLabelBlockingRegion, QgsMapRendererCustomPainterJob, QgsMapSettings, QgsRectangle
 
 from local_gis.db.crs import ground_resolution
 from local_gis.enrichment.point import LookupFailure
 from local_gis.maps.schema import Contours, Dot, Fill, Hillshade
 
 
-def fit_extent(segments, page, frame, route):
+def fit_extent(segments, page, frame, route, country_bounds=None):
     xs = [p[0] for s in segments for p in s]
     ys = [p[1] for s in segments for p in s]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    if not all(map(math.isfinite, (x0, x1, y0, y1))) or max(x1 - x0, y1 - y0) > 900000:
+    if not all(map(math.isfinite, (x0, x1, y0, y1))):
+        raise LookupFailure(422, "route_extent", "The route has coordinates outside the selected projection.")
+    if country_bounds is None and max(x1 - x0, y1 - y0) > 900000:
         raise LookupFailure(422, "route_extent", "Use a route spanning at most 900 km.")
+    if country_bounds is not None:
+        west, south, east, north = country_bounds
+        x0, y0 = min(west, x0), min(south, y0)
+        x1, y1 = max(east, x1), max(north, y1)
     width = max(x1 - x0, page.min_extent_m) + 2 * page.padding_m
     height = max(y1 - y0, page.min_extent_m) + 2 * page.padding_m
     stroke = route.width_mm + (2 * route.casing.edge_mm if route.casing.visible else 0)
@@ -29,6 +35,8 @@ def fit_extent(segments, page, frame, route):
     if inset >= min(frame.width(), frame.height()):
         raise LookupFailure(422, "layout_too_small", "Enlarge the page to fit the route markers.")
     res = max(width / (frame.width() - inset), height / (frame.height() - inset))
+    if res * max(frame.width(), frame.height()) > 4_500_000:
+        raise LookupFailure(422, "map_extent", "The fitted frame exceeds 4500 km. Use a route extent or a less elongated page.")
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     return (cx - res * frame.width() / 2, cy - res * frame.height() / 2,
             cx + res * frame.width() / 2, cy + res * frame.height() / 2), res
@@ -56,7 +64,7 @@ def device_for(fmt, page, path):
 
 
 class Sheet:
-    def __init__(self, style, title, credits):
+    def __init__(self, style, title, credits, *, overview=False):
         self.style = style
         self.title = title if style.layout.title.visible else ""
         p, layout = style.page, style.layout
@@ -78,7 +86,13 @@ class Sheet:
         # Reserve measured furniture bands so labels, keys and endpoints never cover one another.
         active = []
         for layer in style.layers:
-            if layer.visible:
+            if overview and layer.id == "admin":
+                active.append(("Country outline", layer.symbol))
+            elif overview and layer.id in {"landcover", "buildings", "pois", "contours"}:
+                continue
+            elif layer.visible:
+                if overview and layer.id == "water_lines":
+                    active.append(("Coastline", layer.symbol))
                 if isinstance(layer, Contours):
                     active.extend((t.title() + " contours", getattr(layer, t)) for t in ("minor", "major")
                                   if getattr(layer, t).visible)
@@ -254,7 +268,7 @@ def paint_route(painter, segments, style, bbox, frame, res, mm):
     painter.restore()
 
 
-def export(path, fmt, sheet, crs, segments, bbox, res, layers, keys):
+def export(path, fmt, sheet, crs, segments, bbox, res, layers, keys, *, overview=False):
     style = sheet.style
     page, frame = style.page, sheet.frame
     device = device_for(fmt, page, path)
@@ -277,6 +291,15 @@ def export(path, fmt, sheet, crs, segments, bbox, res, layers, keys):
         placement = settings.labelingEngineSettings()
         placement.setFlag(Qgis.LabelingFlag.UsePartialCandidates, False)
         settings.setLabelingEngineSettings(placement)
+        if overview:
+            # Leave space for route endpoints, which the painter adds after PAL places labels.
+            blocks = []
+            for marker, (x, y) in ((style.route.start, segments[0][0]), (style.route.end, segments[-1][-1])):
+                width = max(style.route.width_mm, marker.diameter_mm if marker.visible else 0)
+                radius = (width / 2 + .75) * sheet.mm * res
+                rect = QgsRectangle(x - radius, y - radius, x + radius, y + radius)
+                blocks.append(QgsLabelBlockingRegion(QgsGeometry.fromRect(rect)))
+            settings.setLabelBlockingRegions(blocks)
         settings.setTextRenderFormat(Qgis.TextRenderFormat.AlwaysText)
         painter.save()
         painter.translate(frame.topLeft())

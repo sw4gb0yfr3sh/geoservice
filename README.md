@@ -20,6 +20,8 @@ Windows client → localhost:8000 → FastAPI (gis)
 
 A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. OSM, tiled terrain and route maps are verified on mainland Portugal and Montenegro. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
 
+Send `extent=country` with a GPX map request to show the route within its installed country or subarea. The four presets follow the area’s preferred label language and can select a translation explicitly. Point and timestamp results identify the country policy used to interpret administrative levels. [Map request and limits](docs/api.md#post-mapsgpx) · [Label languages](docs/map-styles.md#label-languages-and-fonts)
+
 ## Start from Windows
 
 `geoservice.py` in the checkout root is an interactive launcher. Run it from PowerShell with Python 3.10 or later. It needs no extra packages and no open WSL terminal. Replace the distro and user name with yours:

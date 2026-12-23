@@ -70,17 +70,18 @@ def lookup_layers(conn, revision, q, region):
     mapped = {role: levels[level] for level, role in policy.admin_levels.items() if level in levels}
     district = mapped.get("district")
     admin_region = mapped.get("region") or district
-    hierarchy = Hierarchy(country=mapped.get("country"), country_code=region.country_code,
+    place = Feature(**locality) if locality else None
+    hierarchy = Hierarchy(mapping=getattr(policy, "id", "generic"), country=mapped.get("country"), country_code=region.country_code,
                           region=admin_region, region_kind=("administrative_region" if mapped.get("region")
                                                            else "district" if district else None),
                           district=district, municipality=mapped.get("municipality"), parish=mapped.get("parish"),
-                          locality=Feature(**locality) if locality else mapped.get("locality"))
+                          locality=mapped.get("locality") or place, covering_place=place)
     warnings = []
     if any(r["matches"] > 1 for r in rows):
         warnings.append("overlapping_admin")
     if any(r["name"] is None for r in rows):
         warnings.append("unnamed_admin")
-    if hierarchy.municipality is None:
+    if "municipality" in policy.admin_levels.values() and hierarchy.municipality is None:
         warnings.append("missing_municipality")
     return hierarchy, [Candidate(**r) for r in candidates], warnings, sorted(levels.values(), key=lambda a: int(a.admin_level))
 

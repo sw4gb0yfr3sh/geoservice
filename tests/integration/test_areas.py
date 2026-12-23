@@ -1,4 +1,5 @@
 """Public HTTP and transactional multi-area catalog tests using only synthetic inputs."""
+import json
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -72,7 +73,7 @@ def test_adjacent_areas(isolated):
     # Identical-sized rectangles at the same latitude share the meridian at 21 E.
     # The west fixture uses Greece's semantics; the east uses a generic country policy.
     with connect(isolated) as conn:
-        for cc, west in [("GR",20), ("HU",21)]:
+        for cc, west in [("GR",20), ("HU",21), ("BG",22)]:
             geom, = conn.execute("SELECT ST_AsGeoJSON(ST_Multi(ST_MakeEnvelope(%s,40,%s,41,4326)))",
                                  (west, west+1)).fetchone()
             area = Definition(id=f"europe/{cc.lower()}", country_code=cc, name=f"Fixture {cc}",
@@ -93,15 +94,20 @@ def test_adjacent_areas(isolated):
             if name == "admin":
                 conn.execute(sql.SQL("""INSERT INTO {} SELECT 'R',id,n,tags::jsonb,'administrative',lvl,
                     ST_MakeEnvelope(w,40,w+1,41,4326) FROM (VALUES
-                    (1,20,'Original','{{"name:el":"Δήμος"}}','7'),(2,21,'Kelet','{{}}','7')) v(id,w,n,tags,lvl)
+                    (1,20,'Original','{{"name:el":"Δήμος"}}','7'),(2,21,'Kelet','{{}}','7'),
+                    (3,22,'Община','{{}}','5'),(4,22,'Селище','{{}}','8')) v(id,w,n,tags,lvl)
                     """).format(table))
-            layers.append(Layer(name=name, table=f"osm_r{revision}.{name}", records=2 if name=="admin" else 0,srid=4326))
+            if name == "places":
+                conn.execute(sql.SQL("""INSERT INTO {} VALUES ('N',5,'Settlement node','{{}}','town',
+                                        NULL,ST_Point(22.5,40.5,4326))""").format(table))
+            count, = conn.execute(sql.SQL("SELECT count(*) FROM {}").format(table)).fetchone()
+            layers.append(Layer(name=name, table=f"osm_r{revision}.{name}", records=count,srid=4326))
         return layers
 
-    areas = ("europe/gr","europe/hu")
+    areas = ("europe/gr","europe/hu","europe/bg")
     revision = publish(isolated, "osm", SOURCE, build, area_ids=areas)
     with connect(isolated) as conn:
-        covered, = conn.execute("""SELECT ST_Equals(coverage,ST_MakeEnvelope(20,40,22,41,4326))
+        covered, = conn.execute("""SELECT ST_Equals(coverage,ST_MakeEnvelope(20,40,23,41,4326))
                                 FROM revision_coverage WHERE revision_id=%s""", (revision,)).fetchone()
         assert covered
     client = TestClient(create_app(isolated))
@@ -114,13 +120,29 @@ def test_adjacent_areas(isolated):
     assert point(20.5)["hierarchy"]["municipality"]["name"] == "Δήμος"
     assert point(21.5)["hierarchy"]["municipality"] is None
     assert point(21.5)["raw_admin_levels"][0]["name"] == "Kelet"
+    for lon, mapping, city in [(20.5, "europe/gr", "Δήμος"), (21.5, "generic", None),
+                               (22.5, "europe/bg", "Община")]:
+        direct = point(lon)
+        assert direct["hierarchy"]["mapping"] == mapping
+        assert direct["metadata"]["location"]["city_municipality"] == city
+        assert "missing_municipality" not in direct["warnings"]
+        stamp = "2026-01-01T10:00:00Z"
+        track = f'<gpx><trk><trkseg><trkpt lat="40.5" lon="{lon}"><time>{stamp}</time></trkpt></trkseg></trk></gpx>'
+        response = client.post("/geocode/track", files={"gpx": ("public.gpx", track)}, data={
+            "options": json.dumps({"timestamps": [{"id": "sample", "captured_at": stamp}]})})
+        item, = response.json()["items"]
+        assert item["status"] == "matched" and item["enrichment"] == direct
+    bulgarian = point(22.5)
+    assert bulgarian["hierarchy"]["locality"]["admin_level"] == "8"
+    assert bulgarian["hierarchy"]["covering_place"]["name"] == "Settlement node"
+    assert bulgarian["metadata"]["location"]["sublocation"] == "Селище"
     assert point(21)["region"] == areas[0]
     assert point(21, region=areas[1])["raw_admin_levels"][0]["name"] == "Kelet"
     assert point(21.5,region=areas[0])["coverage"] == "outside"
     assert point(20.5,lang="en")["hierarchy"]["municipality"]["name"] == "Original"
     assert point(20.5)["osm_revision"] == point(21.5)["osm_revision"] == revision
     slots = client.get("/datasets").json()["regions"]
-    assert all(r["datasets"][0]["active"]["area_ids"] == list(areas) for r in slots if r["id"] in areas)
+    assert all(r["datasets"][0]["active"]["area_ids"] == sorted(areas) for r in slots if r["id"] in areas)
     assert client.get("/health").json()["area_readiness"] == {MAINLAND:False, **dict.fromkeys(areas,True)}
     with pytest.raises(PublicationError, match="every area"):
         publish(isolated, "osm", SOURCE, build, area_ids=areas[:1])

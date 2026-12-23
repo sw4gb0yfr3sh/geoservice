@@ -1,5 +1,19 @@
 # Implementation status
 
+## Prompt 15 · European labels, administrative meanings and country maps
+
+The deployed API 0.4.0 accepts `extent=country` on `POST /maps/gpx`. It fits the installed area and the route in EPSG:3035. Local route maps retain their UTM default. Country views and route views at 1:250,000 or smaller scales read the indexed overview layers. The fitted frame limit is 4,500 km per axis. The ordinary route span limit remains 900 km. Mainland Portugal’s OSM revision 1 gained the overview tables from its local data. The same operation completed on the retained upgrade-drill copy. Montenegro reused the overview tables already present in revision 5.
+
+| Live check, 2026-12-23 | Mainland Portugal | Montenegro |
+|---|---|---|
+| Point and exact timestamp match | Lisboa, municipality level 7 | Glavni grad Podgorica, municipality level 6 |
+| Suggested province/state | Lisboa (district) | null |
+| Street country PNG | 311,541 bytes in 2.77 s | 244,160 bytes in 1.98 s |
+
+The live probes matched every field of the direct enrichment and timestamp result. The public OpenAPI included the extent selector and detail header. Visual inspection covered both street maps and all four Montenegro styles. The minimalist route has a red stroke, street has a blue route and road hierarchy, topographic has serif labels and relief clipped to the coverage, and monochrome uses a dashed route with a white casing. The topographic export took 2.58 s and occupied 554,460 bytes. Offshore nodata stays transparent. At overview scale the service reports suppression of detailed contours in the warning header.
+
+Reproduce the live checks on an installation with these two areas using `docker compose exec -T gis python -m tests.acceptance.europe_maps`. The probes use public coordinates and write PNG exports under `DATA_ROOT/exports/prompt15/`. The final offline run of `bash tests/acceptance/fixture.sh` passed all 219 pytest tests in 147.53 s and verified the four styles in three formats before and after a database/service restart. The live smoke checks also passed. Its multilingual check compares glyph ink in decoded PNG, SVG and PDF exports, checks the SVG captions and checks native DejaVu glyph outlines. Adjacent synthetic areas exercise Greek and Bulgarian mappings, a coincident settlement node, and the generic raw-level fallback. The other curated country configurations have documented mappings and do not have live acceptance observations here. [API and country notes](api.md#get-reverse-geocode) · [Preset languages and overview behavior](map-styles.md#label-languages-and-fonts)
+
 ## Prompt 14 · European tiled terrain and map projections
 
 On 2026-12-22 both installed areas published a 30 m EPSG:3035 DEM, 20 m contours and metric hillshade. Mainland Portugal retained OSM revision 1 and published terrain revisions 9/10/11 (DEM/contours/hillshade). Montenegro retained OSM revision 5 and published 6/7/8. The original mainland terrain revisions 2/3/4, TIFFs and contour table remain available in history. New revision views reference shared contour fragments and new area VRTs reference shared raster tiles.

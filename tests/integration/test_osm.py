@@ -15,7 +15,7 @@ from local_gis.api import create_app
 from local_gis.cli import main
 from local_gis.datasets import osm, osm_source
 from local_gis.datasets.models import REGION
-from local_gis.datasets.osm_layers import LAYERS
+from local_gis.datasets.osm_layers import CONTEXT, LAYERS
 from local_gis.db import connect
 
 pytestmark = pytest.mark.integration
@@ -63,13 +63,13 @@ def test_osm(isolated, capsys, monkeypatch):
     assert active["source"]["sha256"] == digest
     assert active["source"]["source_bytes"] == pbf.stat().st_size
     assert (base / active["source"]["files"][0]).read_bytes() == pbf.read_bytes()
-    assert {layer["name"] for layer in active["layers"]} == set(LAYERS)
+    assert {layer["name"] for layer in active["layers"]} == set(LAYERS) | {"context_" + key for key in CONTEXT}
     with connect(isolated) as conn:
         for layer in active["layers"]:
             assert layer["srid"] == 4326 and layer["size_bytes"] > 0 and not layer["warnings"]
             assert conn.execute(sql.SQL("""
                 SELECT count(*),bool_and(ST_IsValid(geom) AND ST_SRID(geom)=4326) FROM {}
-            """).format(sql.Identifier("osm", layer["name"]))).fetchone() == (layer["records"], True)
+            """).format(sql.Identifier(*layer["table"].split(".")))).fetchone() == (layer["records"], True if layer["records"] else None)
             assert conn.execute("""
                 SELECT 1 FROM pg_indexes WHERE schemaname=%s AND tablename=%s
                 AND indexdef LIKE '%%USING gist (geom)%%'

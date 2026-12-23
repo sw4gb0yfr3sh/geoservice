@@ -7,19 +7,9 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from local_gis.datasets.areas import MAINLAND, configured, policy_for
-from local_gis.datasets.models import Component, Coverage, Layer
-from local_gis.datasets.osm_layers import LAYERS, mainland_context, validate_layer
+from local_gis.datasets.models import Component, Coverage
+from local_gis.datasets.osm_layers import LAYERS, mainland_context, overview_layers, validate_layer
 from local_gis.datasets.publication import PublicationError
-
-# Degrees in WGS84 for overview display only. Keep the original country masks for lookup.
-CONTEXT = {
-    "countries": ("admin", "admin_level='2'"),
-    "coastline": ("water", "class='coastline'"),
-    "major_roads": ("roads", "class IN ('motorway','trunk','primary')"),
-    "major_water": ("water", "class IN ('river','lake','reservoir','sea','strait')"),
-    "major_places": ("places", "class IN ('city','town')"),
-}
-
 
 def coverage(conn, schema, area, extract, outline):
     if area == MAINLAND:
@@ -141,29 +131,7 @@ def promote_countries(conn, staging, revision, masks):
                 "UPDATE regions SET name=%s,coverage=ST_GeomFromEWKB(%s),provenance=%s WHERE region_id=%s",
                 (name, mask, Jsonb(provenance), area),
             )
-    for name, (origin, condition) in CONTEXT.items():
-        table = sql.Identifier(schema, "context_" + name)
-        conn.execute(
-            sql.SQL("""CREATE TABLE {} AS SELECT osm_type,osm_id,class,name,tags,
-                     ST_SimplifyPreserveTopology(geom,0.002) geom FROM {} WHERE {}""").format(
-                table, sql.Identifier(schema, origin), sql.SQL(condition)
-            )
-        )
-        conn.execute(sql.SQL("CREATE INDEX ON {} USING gist(geom)").format(table))
-        conn.execute(sql.SQL("ANALYZE {}").format(table))
-        count, invalid = conn.execute(
-            sql.SQL(
-                "SELECT count(*),count(*) FILTER(WHERE NOT ST_IsValid(geom) "
-                "OR ST_IsEmpty(geom) OR ST_SRID(geom)<>4326) FROM {}"
-            ).format(table)
-        ).fetchone()
-        if invalid:
-            raise PublicationError(f"Invalid generalized {name} geometry.")
-        reference = f"{schema}.context_{name}"
-        size = conn.execute("SELECT pg_total_relation_size(%s::regclass)", (reference,)).fetchone()[0]
-        layers.append(
-            Layer(name="context_" + name, table=reference, records=count, srid=4326, size_bytes=size)
-        )
+    layers.extend(overview_layers(conn, schema))
     if MAINLAND in masks:
         for name in LAYERS:
             conn.execute(

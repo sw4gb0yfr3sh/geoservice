@@ -1,4 +1,4 @@
-# Local GIS API · 0.3.0
+# Local GIS API · 0.4.0
 
 Ordinary health and inventory requests read the local catalog. Health also accepts an explicit metadata check. The [OpenAPI document](http://127.0.0.1:8000/openapi.json) describes the full response schemas, nullable fields and enumerations. [Swagger UI](http://127.0.0.1:8000/docs) is available offline.
 
@@ -108,6 +108,7 @@ Response from the repository's synthetic OSM fixture with an empty terrain catal
   "coverage_version": "CAOP2025-50m-v1", "osm_revision": 1,
   "raw_admin_levels": [{"osm_type":"R","osm_id":201,"name":"Município Teste","admin_level":"7","border_type":null}],
   "hierarchy": {
+    "mapping": "europe/pt", "covering_place": {"osm_type":"N","osm_id":1,"name":"Lisbon"},
     "country": null, "country_code": "PT", "region": null, "region_kind": null, "district": null,
     "municipality": {"osm_type":"R","osm_id":201,"name":"Município Teste","admin_level":"7","border_type":null},
     "parish": null, "locality": {"osm_type":"N","osm_id":1,"name":"Lisbon"}
@@ -127,9 +128,33 @@ Response from the repository's synthetic OSM fixture with an empty terrain catal
 
 `raw_admin_levels` contains the selected source object at each covering numeric level, including unmapped levels. Curated country definitions map these to the existing nullable hierarchy fields. Without a curated policy only the country level is interpreted; place geometry and named nearby features still apply. The actual covered countries depend on installed masks. Adding a configuration file alone registers no geographic data. [Country definitions](../config/areas/)
 
+**Country policies used for points and timestamp matches**
+
+The mapping ID in `hierarchy.mapping` identifies the policy. Each curated policy assigns level 2 to country. The table shows the remaining OSM levels and the language preference order. A dash leaves the semantic slot empty. When the region is absent, a mapped district can supply `region` with `region_kind=district`.
+
+| Area | Languages | Region | District | Municipality | Parish | Locality |
+|---|---|---:|---:|---:|---:|---:|
+| Albania | sq | — | 4 | 7 | — | — |
+| Bosnia and Herzegovina | bs, hr, sr | 4 | 5 | 7 | — | 9 |
+| Bulgaria | bg | 4 | — | 5 | — | 8 |
+| Czechia | cs | 4 | 5 | 8 | — | — |
+| Greece | el | 5 | 6 | 7 | — | — |
+| Croatia | hr | — | 4 | 7 | — | 8 |
+| Montenegro | cnr, sr | — | — | 6 | — | 8 |
+| North Macedonia | mk, sq | — | — | 7 | — | 8 |
+| Norway | nb, nn, no | — | 4 | 7 | — | — |
+| Portugal | pt | 4 | 6 | 7 | 8 | — |
+| Romania | ro | — | 4 | 8 | — | 9 |
+| Serbia | sr | 4 | 6 | 8 | — | 9 |
+| Slovenia | sl | — | 7 | 8 | — | — |
+| Kosovo | sq, sr | — | 4 | 6 | — | — |
+| Generic | native name | — | — | — | — | — |
+
+A generic area returns `mapping="generic"` and the selected raw levels. A missing municipality warning applies only to policies that map a municipal level. Outside coverage, the mapping is null. The Portugal and Montenegro rows have live point and track checks. Other rows describe the packaged policies. [Versioned policy sources and sample places](../config/areas/)
+
 **Place selection.** The selected coverage supplies the country code. The following mapping describes Portugal. Inside that mask, the service tests OSM boundaries with boundary-inclusive `ST_Covers`. Level 2 supplies the country name if available. Level 6 supplies distrito, 7 município/concelho and 8 freguesia. The region slot prefers a covering level 4 administrative area and otherwise uses the district, with its kind explicit. Each selected area retains its source level, border type when tagged, and typed OSM ID (N node, W way, R relation). Missing areas return null. An area with a missing name retains its ID. Municipality, parish and locality are distinct concepts. [OSM Portugal administrative divisions](https://wiki.openstreetmap.org/wiki/Portugal/Divis%C3%B5es_Administrativas)
 
-For each level the smallest covering area by spheroidal area wins, then OSM type and numeric ID break ties. `overlapping_admin` flags multiple candidates at a level, including shared edges. A locality requires a covering place polygon or an exactly coincident place point, with the same size and ID rule. Names prefer `name:<lang>`, its base language, `name`, then the area’s configured language tags in order. Candidates with no usable name are omitted from the nearby list. This list contains up to 20 named POIs and natural features, ordered by unrounded WGS84 spheroidal distance to the source geometry, then OSM type and ID. A containing polygon can have distance zero. The lookup uses the GiST geometry indexes on admin/places and the geography expression index on POIs.
+For each level the smallest covering area by spheroidal area wins, then OSM type and numeric ID break ties. `overlapping_admin` flags multiple candidates at a level, including shared edges. A mapped administrative locality takes precedence. Otherwise a covering settlement polygon or an exactly coincident place point supplies locality, with the same size and ID rule. `covering_place` retains that settlement independently. Names prefer `name:<lang>`, its base language, `name`, then the area’s configured language tags in order. Candidates with no usable name are omitted from the nearby list. This list contains up to 20 named POIs and natural features, ordered by unrounded WGS84 spheroidal distance to the source geometry, then OSM type and ID. A containing polygon can have distance zero. The lookup uses the GiST geometry indexes on admin/places and the geography expression index on POIs.
 
 **Elevation and client mapping.** The nearest prepared 30 m pixel gives a Copernicus surface height in metres relative to EGM2008. Buildings and vegetation can affect it. Use the elevation revision to find its source and attribution in `/datasets`. Treat GPS latitude and longitude as signed decimal suggestions. A client choosing EXIF GPS fields handles hemisphere, encoding and altitude reference, and decides whether a DSM estimate is appropriate. Keep the datum and provenance when using a height. A point request carries no camera or GPX altitude observation. When a DEM revision exists, the elevation source names its catalog provider. For IPTC/XMP, the country concept comes from the level 2 name and coverage country code, province/state from the selected administrative region, city/municipality from the municipality and sublocation from the locality or parish. A client can omit a municipality if its City field requires a settlement, retain nulls for unavailable names, and review nearby keyword candidates before applying them. Proximity alone cannot establish what a photograph depicts.
 
@@ -257,7 +282,8 @@ Send one multipart file named `gpx` and two required text fields, `style` and `f
 | `style` | Required. `minimalist`, `topographic`, `street`, `monochrome`. |
 | `format` | Required. `png`, `svg`, `pdf`. |
 | `width_px`, `height_px`, `dpi` | Optional integer overrides. Each side 256–8192 px, 72–600 DPI, at most 16 million pixels. Leave 90 × 90 mm within preset margins and enough space for the actual title, labels and source credits. Defaults come from the style. |
-| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Both fit the route. Read the actual EPSG code from the response. |
+| `projection` | Optional `local` (default WGS84 UTM by route centre) or `country` (EPSG:3035). Applies to the default route extent. Read the actual EPSG code from the response. |
+| `extent` | Optional `route` (default) or `country`. Country fits the selected installed country or subarea and the entire route in EPSG:3035, including mainland-only coverage when appropriate. |
 | `padding_m` | Optional 10–50000 m on each side in the selected map CRS. The extent is further expanded to preserve aspect and keep markers within the map frame. |
 | `title` | Optional, at most 120 printable characters on one line. Styles can suppress it. Oversized text returns a layout error. |
 
@@ -290,11 +316,14 @@ print(response.headers["X-Map-Sources"], response.headers["X-Map-Warnings"])
 | Header | Meaning |
 | --- | --- |
 | `X-Map-CRS`, `X-Map-Bbox` | The actual EPSG code and comma-separated west,south,east,north in projected metres, rounded to the millimetre. |
+| `X-Map-Detail` | `detailed` or `overview`. Country extents and nominal scales of 1:250,000 or smaller use generalized layers. |
 | `X-Map-Frame` | Comma-separated left,top,width,height of the map rectangle in nominal output pixels from the top left of the page. Bbox applies to this rectangle. |
 | `X-Map-Style`, `X-Map-Sources` | Applied preset and compact JSON of component revision IDs and the selected coverage version. Use `/datasets` for provenance. |
 | `X-Map-Warnings` | Empty, or comma-separated codes. `partial_track_coverage` and `partial_frame_coverage` indicate geometry or page extent beyond the supported mask. `partial_terrain` means the raster footprint or sampled valid pixels only partly cover the frame. `missing_<layer>` indicates an absent optional OSM layer reference. `no_visible_context` identifies an extent with no drawable local basemap features. |
 
-A track must intersect an installed area mask. A partially covered track retains its full geometry. A projected span over 900 km is rejected. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. Enabled terrain requires a ready matching revision. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
+To render the fixture route in mainland context, add `-F extent=country` to the curl example above. For a wider local view keep `extent=route` and increase `padding_m`. When several installed masks intersect the route, published OSM takes precedence, then full route coverage, start point coverage, smaller area and canonical ID. The response can report `partial_frame_coverage` for the sea or neighboring countries on a whole-country page. Enabled contours produce `contours_hidden_at_overview_scale` when generalized detail is active. The legend lists the layers drawn. A legacy OSM revision without overview tables returns HTTP 503 `overview_unavailable`. The operator can add the indexed layers locally with `docker compose exec -T gis python -m local_gis.cli datasets build-overview europe/pt/mainland`. [Overview symbols, labels and terrain](map-styles.md#country-overviews)
+
+A track must intersect an installed area mask. A partially covered track retains its full geometry. Route extents accept at most 900 km of unpadded route span per axis. All final frames, including padding and aspect fitting, must fit within 4,500 km per axis. Country extents use this larger limit for the route and mask together. An oversized frame returns HTTP 422 `map_extent`. Basemap queries use an indexed extent, a small drawing buffer and quarter-pixel geometry simplification. Maximum source features per job default to 50000, configurable with `MAP_FEATURE_LIMIT` (1–200000). Reduce the extent or hide detailed layers if the limit is reached. The optional operator setting `MAP_MAX_PIXELS` (65536–16000000) can impose a smaller budget. Enabled terrain requires a ready matching revision. Terrain nodata stays transparent; a window entirely outside the raster or an all-nodata mask sample returns an error.
 
 One render is admitted at a time in the single API process. GPX byte, XML element, nesting and point limits match the track endpoint. The streaming multipart cap is `GPX_MAX_BYTES` plus 20 KiB for fields and framing. Each text part is limited to 4 KiB. Upload and renderer each have a deadline of `RENDER_TIMEOUT_SECONDS` (default 60, range 1–300). The offscreen subprocess uses a private temporary directory, local Qt resources, a 4 GiB virtual memory ceiling and a 64 MiB per-file ceiling. The parent terminates overdue workers and cleans up request data and output. Service logs identify error types and code locations without logging the GPX, title, bbox or uploaded filename.
 

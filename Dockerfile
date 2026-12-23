@@ -36,6 +36,10 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       postgresql-client-17=17.12-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Keep every selectable print family installed, including on minimal rebuilds.
+RUN apt-get install -y --no-install-recommends \
+      fonts-dejavu-core=2.37-8 fonts-dejavu-mono=2.37-8
+
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen PROJ_NETWORK=OFF HOME=/home/gis XDG_RUNTIME_DIR=/home/gis/.runtime
 RUN useradd --create-home --uid 1000 gis && install -d -o gis -g gis -m 0700 /home/gis/.runtime

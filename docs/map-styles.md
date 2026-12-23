@@ -1,6 +1,6 @@
 # Map styles · schema version 1
 
-The four files in `styles/` are both the editable presets and the complete worked examples. Each value carries its unit or allowed choices on the same line. The value in the shipped file is that preset's default. All fields are required. An empty `classes: {}` is valid. Hidden items retain validated settings for when you turn them on.
+The four files in `styles/` are both the editable presets and the complete worked examples. Each value carries its unit or allowed choices on the same line. The value in the shipped file is that preset's default. Older presets may omit the overview label threshold. Omit the label field to follow the selected area’s language. An empty `classes: {}` is valid. Hidden items retain validated settings for when you turn them on.
 
 | Preset | Cartographic intent | Shipped settings that distinguish it |
 | --- | --- | --- |
@@ -23,6 +23,14 @@ docker compose exec -T gis python -m local_gis.cli styles validate topographic -
 With a database connection the first two validation commands read the current catalog. If contours are ready, each enabled contour layer must be compatible with the published base. If the component is absent or stale, the command explicitly reports a schema-only check. Supplying `--base-interval-m` (integer 1–1000 m) checks a proposed base offline. A successful validation checks configuration. At render time a visible terrain layer also requires its ready revision and matching DEM. Enable hillshade only when its matching raster is available. The [terrain import guide](../README.md#import-mainland-elevation-and-contours) covers generating these products.
 
 A failing command exits nonzero. Correct the reported key, field or interval and run it again. The only selectable IDs are the four filenames above without extensions. Use a single UTF-8 YAML document up to 64 KiB, literal string keys, decimal numbers, lowercase booleans and quoted six-digit colors. Unknown keys, duplicate mapping keys or layer IDs, symlink files, explicit YAML tags, anchors, aliases and merges are rejected. The loader bounds nesting and parsing events. There are no style fields for expressions, provider URIs, fonts on disk or external assets.
+
+## Label languages and fonts
+
+The four presets follow the selected area’s first configured language. A generic area uses the imported name. To prefer the native name everywhere, set `label_theme.field: name`. For a particular translation set, for example, `field: name:el` (Greek), `field: name:sr` (Serbian), or `field: name:cnr` (Montenegrin). Missing or empty translations fall back to the imported name. Features without a usable caption can still draw a symbol.
+
+Allowed language suffixes are **be bg bs ca cnr cs cy da de el en es et eu fi fr ga gl hr hu is it lb lt lv mk mt nb nl nn no pl pt ro ru sk sl sq sr sv tr uk**. Use lowercase characters and the exact `name:` prefix. The allowlist applies to map presets. Point and track clients have their own `lang` parameter.
+
+The image pins DejaVu Sans, Serif and Sans Mono. All three cover the Latin Extended, Greek and Cyrillic characters used by the fixtures. PDF embeds font subsets and SVG references the selected family. For the same SVG metrics on another machine, install the same DejaVu family. The package license and redistribution notice ship under `/usr/share/doc/fonts-dejavu-core/copyright`. [Debian DejaVu packages and copyright](https://packages.debian.org/trixie/fonts-dejavu-core)
 
 ## Changes to try
 
@@ -68,6 +76,12 @@ Each request reads the current preset once. The subprocess checks its enabled co
 **Layer sources.** `landcover` and `buildings` use the corresponding OSM polygons. `water_lines` and `water_areas` split the water layer by geometry dimension. `roads` uses road linework; `admin` strokes polygon boundaries. For `places` and `pois`, use source points or a representative point on each non-point feature for the marker and point label. Use fixed, internal field mappings for classes: the source `class` column for ordinary OSM layers and the text `admin_level` for admin outlines. The adjacent `classes` comment in each layer lists every accepted key. Query parameters carry values, and provider identifiers come from the trusted catalog.
 
 **Request precedence.** Page values in the chosen YAML are the defaults. The renderer calls `style.output_page(width_px=…, height_px=…, dpi=…, padding_m=…)` to apply a subset of those four overrides. Omitted values retain the preset setting. The combined result must satisfy the same page limits. Plain title text and the selected output format are separate request inputs. Class rules, fonts, source credits, layer lists and paths cannot be supplied by a map request.
+
+## Country overviews
+
+At 1:250,000 and smaller scales, and for every `extent=country` request, the renderer uses the published generalized OSM tables. The country outline always draws with the admin level 2 stroke. For a subarea the line follows its supported mask. Coastlines share the water-line pen. Major roads and water lines use 55% of the detailed pen width and settlements use 65% of marker diameter. Above 1:2,500,000 only motorways and trunks remain. Water polygons need four pixels of projected area. Above 1:2,000,000 the settlement layer shows cities. Settlement selection keeps one representative per 22 × 10 print mm cell, preferring tagged national capitals, cities and larger tagged populations. A matching settlement node takes precedence over its area representation.
+
+`label_theme.overview_places_max_scale_denominator` controls enabled settlement labels at overview scale. The shipped presets use 10,000,000. Existing files omitting this field use 5,000,000. Other enabled labels retain their ordinary scale thresholds. Buildings, POIs, land cover and contour lines drop out at overview scale. A style with visible contours returns `contours_hidden_at_overview_scale`. Enabled hillshade is clipped to the selected coverage at page resolution. The topographic preset keeps its normal terrain readiness checks. The route, endpoints, scale bar and attribution retain their print sizes.
 
 ## Reading exports
 
