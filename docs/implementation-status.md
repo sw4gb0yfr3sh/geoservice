@@ -1,5 +1,22 @@
 # Implementation status
 
+## Prompt 20 · Client handoff and 0.5.0 release checks
+
+The standalone handoff includes a complete style, a two-point invented Lisbon track, a field and symbol reference, and curl and Python requests. The example uses OSM alone. The style test extracts its YAML directly from the guide and validates the bytes with the same loader used for uploads. The Docker build includes the guide so the test also runs inside the GIS image. OpenAPI now names the custom style errors and identifies who can fix an incompatible contour interval. [Send a custom style](../geoservice_handoff_API_guide.md#send-a-custom-style)
+
+| Check | Result |
+| --- | --- |
+| Full suite | `python -m pytest -q` in a fresh disposable Compose project with its own PostgreSQL volume, DATA_ROOT and internal network. **258 passed, zero skipped**, 173.46 s. |
+| Fixture and portability | `bash tests/acceptance/fixture.sh` built a second disposable project, rendered all four presets in three formats, restarted both services, compared the catalog and exercised a preset edit. Its full pytest run had **258 passed, zero skipped**, 172.70 s. `python3 tests/portability.py` passed. |
+| Normal installation | `docker compose up -d --no-deps --build --force-recreate --wait --wait-timeout 120 gis` deployed revision `33c3be0`. `bash tests/smoke.sh` passed. The database container ID and start time matched their pre-build values. Byte comparison of `GET /datasets` before and after the rebuild matched, including all 16 ready components across mainland Portugal, Montenegro, Czechia and Slovenia. |
+| Public contract | The running `GET /openapi.json` reported 0.5.0. Compared the multipart field names, required fields, binary style part, exactly-one rule, four page override bounds, success headers, statuses and style error codes with both client documents. The normal Lisbon contour dataset reported `active.layers[0].base_interval_m = 20`. |
+| Handoff requests | Ran all five Bash blocks and the Python block from the guide using its own `demo.gpx` and `custom.yaml`. Health, catalog and point lookup succeeded. Capture `a` matched at fraction 0.25 and `b` returned `no_match`. The street preset returned PDF and PNG. The curl and Python custom PNGs had identical pixels. The two custom map examples in `docs/api.md` also ran successfully and produced byte-identical SVGs with their 300 m padding override. |
+| Custom exports | HTTP 200 in all three formats, `X-Map-Style: custom`, `route-custom.<format>`, EPSG:32629 and an empty warnings header. PNG **1,150,611 B**, SVG **864,111 B**, PDF **282,213 B**. Visually inspected the PNG and rasterizations of the SVG and PDF at the 1400 × 1000 design size. Each showed the plum route with a white casing, green start circle, square endpoint, street labels, 200 m scale and readable OSM/DGT credits. |
+| Preset equivalence | For each of minimalist, topographic, street and monochrome, sent the same track and title twice. Changing only the installed file’s ID to `custom` and uploading it reproduced the preset PNG pixel for pixel in all four cases. |
+| Failure and isolation checks | The disposable suite covered the §2 error table, terrain requirements, preset requests following valid and invalid uploads, the track endpoint’s one-file rule, and the other public routes. Prompt 19 also verified the Swagger forms and restored a 0.4.0 pack. |
+
+To repeat the live handoff exercise, run the Bash blocks in guide order in a fresh scratch directory, copy the YAML block to `custom.yaml`, then save the Python block as `client.py` and run `python3 client.py` with HTTPX installed. The release check used the image’s HTTPX as a client. All AGENTS-v3 §6 items were verified.
+
 ## Prompt 19 · Request-local map styles (0.5.0)
 
 `POST /maps/gpx` accepts exactly one style source. The four preset IDs select regular files from the configured styles directory. A `style_file` upload supplies a complete version 1 YAML document with `id: custom` and an independent 65,536-byte limit. Both sources use the same parser, schema, page override validation and QGIS worker. Uploaded YAML stays in memory. The worker receives the validated settings for that request in its temporary job directory. YAML errors identify a field or line in the client response, capped at 300 printable characters. A visible contour interval incompatible with the installed base returns 422 for an upload and 503 for a preset.
