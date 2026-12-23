@@ -67,8 +67,16 @@ def shaded_tile(out, block, dem):
             pass
 
 
+def cache_file(component, key):
+    return Path("derived", component, str(TERRAIN_SRID), key + ".tif")
+
+
+def dem_key(block, hashes):
+    return profile(WARP, HALO, block.bounds(), [(name, hashes[name + ".tif"]) for name in block.inputs])
+
+
 def cached_tile(root, component, block, key, build):
-    relative = Path("derived", component, str(TERRAIN_SRID), key + ".tif")
+    relative = cache_file(component, key)
     path = root / relative
     record = path.with_suffix(".json")
     if record.is_file():

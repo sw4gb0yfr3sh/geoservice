@@ -112,14 +112,21 @@ def gib(n):
     return f"{n / 2**30:,.2f} GiB"
 
 
-def country_estimate(row):
-    # OSM peak model from the importer; terrain rates from the measured mainland build.
-    pbf, area = row["pbf_bytes"], row["extract_km2"] / 89102
-    raw = max(40_000_000, area * 779467024)
-    download = pbf + raw
-    overhead = (128 << 30) if pbf >= 8 << 30 else 0
-    return (download, download + pbf * 15.15 + area * (133 * 1024**2 * 60) + overhead + (384 << 20),
-            pbf * 205.165 / 431410688 + area * 180.56)
+def country_estimate(row, measured):
+    pbf = row["pbf_bytes"]
+    area_ratio = row["extract_km2"] / measured["extract_km2"]
+    raw = row.get("dem_source_bytes", max(measured["dem_source_bytes"] / measured["source_tiles"],
+                                          area_ratio * measured["dem_source_bytes"]))
+    cores = row.get("grid_cores", max(1, area_ratio * measured["grid_cores"]))
+    osm = pbf / measured["pbf_bytes"]
+    terrain = cores / measured["grid_cores"]
+    flat_nodes = 128 << 30 if pbf >= 8 << 30 else 0
+    osm_peak = pbf + osm * measured["osm_peak_db_bytes"] * measured["db_peak_margin"] + flat_nodes + (384 << 20)
+    derived = sum(measured[k + "_bytes"] for k in ("dem", "contours", "hillshade"))
+    terrain_peak = pbf + raw + osm * measured["osm_final_db_bytes"] + terrain * derived + (256 << 20)
+    seconds = osm * measured["osm_build_seconds"] + terrain * sum(
+        measured[k + "_seconds"] for k in ("dem", "contours", "hillshade"))
+    return pbf + raw, max(osm_peak, terrain_peak), seconds
 
 
 # --- Reading state --------------------------------------------------------------
@@ -601,7 +608,7 @@ class Launcher:
             self.term.out("\n" + group + "   | download | working disk | build | installed layers")
             for code in codes:
                 row = book["countries"][code]
-                download, disk, seconds = country_estimate(row)
+                download, disk, seconds = country_estimate(row, book["calibration"])
                 installed = ", ".join(ready.get("europe/" + code, [])) or "none"
                 if code == "europe":
                     installed = f"{sum(bool(layers) for layers in ready.values())} installed areas"
@@ -720,16 +727,11 @@ class Launcher:
                 self.term.out(warning)
         except (ValueError, KeyError, TypeError) as exc:
             raise LauncherError("Cannot read the import plan. Check the service version before importing.") from exc
-        installed = set(self.regions())
-        known = [area for area in planned if area in installed]
         interval = str(operator["default_contour_interval_m"])
         self.term.out(f"After OSM: acquire DEM, generate {interval} m contours, then hillshade for "
                       + ", ".join(planned))
-        if known:
-            self.check(self.compose(*CLI, "datasets", "terrain-selection", *known, "--interval-m", interval,
-                                    "--dry-run"), "Terrain plan refused")
-        if len(known) < len(planned):
-            self.term.out("New areas get exact tile and free-space checks when OSM publishes their coverage.")
+        self.check(self.compose(*CLI, "datasets", "terrain-selection", *areas, "--interval-m", interval,
+                                "--dry-run"), "Terrain plan refused")
         self.require_choice("Start this detached import? It may run for hours.")
         out = self.checked_output("docker", "compose", "run", "--detach", "--no-deps", "-T",
                                   "--label", "geoservice.selection-job=1", "gis", "python", "-m", "local_gis.cli",

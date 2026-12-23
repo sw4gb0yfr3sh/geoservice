@@ -165,15 +165,20 @@ def vector_layer(conn, table, spec, bbox, tolerance, budget, style, family, scal
                      if overview and spec.id == "places" else style.label_theme.max_scale_denominator)
         if spec.labels and scale <= max_scale:
             labels(layer, style.label_theme, family, spec.opacity, spec.priority, distance_mm=1.6 if overview and kind == 1 else 0)
+    # PostgreSQL may change scan order after pg_restore. Stable feature insertion
+    # also stabilizes QGIS drawing order and competing label candidates.
+    identity = (sql.SQL("0,0") if mask_area else sql.SQL("0,elevation_m") if contour
+                else sql.SQL("osm_type,osm_id"))
     query = sql.SQL("""
         WITH view_bounds AS MATERIALIZED (SELECT {box} AS win FROM (SELECT %(box)s::float8[] b) v),
-        clipped AS (SELECT {cls} AS category, {caption} AS caption,
+        clipped(kind, fid, category, caption, part) AS (SELECT {identity}, {cls}, {caption},
           ST_CollectionExtract(ST_ClipByBox2D({expr},win::box2d),%(dim)s) AS part
-          FROM {table},view_bounds WHERE geom && win AND {condition})
-        SELECT category, caption, ST_AsBinary(ST_Multi(ST_SimplifyPreserveTopology(
-               ST_Transform(part,%(srid)s),%(tolerance)s))) FROM clipped
-        WHERE NOT ST_IsEmpty(part) LIMIT %(limit)s
-    """).format(box=box, cls=cls, caption=caption, expr=expr,
+          FROM {table},view_bounds WHERE geom && win AND {condition}),
+        bounded AS (SELECT kind,fid,category,caption,ST_AsBinary(ST_Multi(ST_SimplifyPreserveTopology(
+                    ST_Transform(part,%(srid)s),%(tolerance)s))) AS wkb FROM clipped
+                    WHERE NOT ST_IsEmpty(part) LIMIT %(limit)s)
+        SELECT category,caption,wkb FROM bounded ORDER BY kind,fid,wkb
+    """).format(box=box, identity=identity, cls=cls, caption=caption, expr=expr,
                                       table=source, condition=condition)
     count = 0
     with conn.cursor(name="map_features") as cur:

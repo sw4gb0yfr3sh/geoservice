@@ -219,19 +219,26 @@ def run(args, parser):
                 from local_gis.datasets.osm_selection import execute
                 print("Stage 1/2: OpenStreetMap selection", flush=True)
                 execute(settings, areas, apply=True)
-            if areas == ["europe"]:
+            outlines = {}
+            if areas == ["europe"] or not args.apply:
                 from local_gis.datasets.geofabrik import selection
                 index = settings.data_root / "sources/osm/index-v1.json"
-                if not index.is_file():
+                if not index.is_file() and areas == ["europe"]:
                     raise RuntimeError("Plan the Europe OSM selection first to cache the provider index.")
-                items = {f["properties"]["id"]: f["properties"] for f in json.loads(index.read_bytes())["features"]}
-                areas = list(selection(items, areas))
+                if index.is_file():
+                    features = json.loads(index.read_bytes())["features"]
+                    items = {f["properties"]["id"]: f["properties"] for f in features}
+                    areas = list(selection(items, areas))
+                    if not args.apply:
+                        shapes = {f["properties"]["id"]: f["geometry"] for f in features}
+                        outlines = {area: json.dumps(shapes[selection(items, [area])[area]]) for area in areas}
             interval = operator.default_contour_interval_m if args.interval_m is None else args.interval_m
             if not areas or not 1 <= interval <= 1000:
                 parser.error("Choose installed areas and an interval from 1 to 1000 metres.")
             for i, area in enumerate(areas, 1):
                 print(f"Terrain {i}/{len(areas)}: {area} (DEM, contours, hillshade)", flush=True)
-                import_terrain(settings, "terrain", None, args.apply, interval, not args.apply, False, area=area)
+                import_terrain(settings, "terrain", None, args.apply, interval, not args.apply, False, area=area,
+                               extract_outline=outlines.get(area))
                 if args.action == "import-selection":
                     with connect(settings) as conn:
                         display(inventory(conn, settings.data_root, area=area).regions[0], detail=True)

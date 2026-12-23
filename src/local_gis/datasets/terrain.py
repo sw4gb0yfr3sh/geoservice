@@ -9,13 +9,14 @@ from osgeo import gdal, ogr, osr
 from local_gis.datasets import glo30
 from local_gis.datasets.areas import configured, storage_key
 from local_gis.datasets.catalog import inventory
-from local_gis.datasets.contours import contour_layer
-from local_gis.datasets.models import REGION, Source
+from local_gis.datasets.contours import contour_key, contour_layer
+from local_gis.datasets.models import REGION, RasterTile, Source
+from local_gis.datasets.osm_plan import calibration
 from local_gis.datasets.publication import PublicationError, publish
 from local_gis.datasets.raster import LIGHT, LOCAL, WARP, validate_tile, wgs84
 from local_gis.datasets.storage import sync_manifest
-from local_gis.datasets.terrain_grid import Block, HALO, plan
-from local_gis.datasets.terrain_tiles import cached_tile, mosaic_layer, profile, shaded_tile, warped_tile
+from local_gis.datasets.terrain_grid import SIDE, Block, plan
+from local_gis.datasets.terrain_tiles import cache_file, cached_tile, dem_key, mosaic_layer, profile, shaded_tile, warped_tile
 from local_gis.db import check_schema, connect
 from local_gis.storage_report import check_capacity
 
@@ -51,8 +52,7 @@ def dem_layers(conn, area, root, base, revision, blocks, tiles, source):
         paths[t.name] = str(path)
     outputs = []
     for i, block in enumerate(blocks, 1):
-        inputs = [(name, source.tile_sha256[name + ".tif"]) for name in block.inputs]
-        key = profile(WARP, HALO, block.bounds(), inputs)
+        key = dem_key(block, source.tile_sha256)
 
         def build(out):
             warped_tile(out, block, [paths[n] for n in block.inputs])
@@ -136,6 +136,46 @@ def derived(settings, area, base, component, interval, force, transaction):
     )
 
 
+def planned_cores(conn, root, blocks, tiles, interval, component):
+    """Reuse candidates from immutable source identities. Apply verifies the actual TIFF checksums."""
+    known = {}
+    inputs = {glo30.source_path(t).as_posix() for t in tiles}
+    for files, hashes in conn.execute(
+        "SELECT source->'files',source->'tile_sha256' FROM dataset_revisions "
+        "WHERE state='ready' AND component='dem' AND source ? 'tile_sha256'"
+    ):
+        for path in inputs.intersection(files or ()):
+            filename = path.rsplit("/", 1)[-1]
+            if filename in (hashes or {}):
+                known[filename] = hashes[filename]
+    cached = {}
+    for block in blocks:
+        if all(name + ".tif" in known for name in block.inputs):
+            path = root / cache_file("dem", dem_key(block, known))
+            record = path.with_suffix(".json")
+            if record.is_file() and path.is_file():
+                cached[block] = RasterTile.model_validate_json(record.read_bytes())
+    lines = {k for (k,) in conn.execute(
+        "SELECT key FROM terrain.tile_generations WHERE key=ANY(%s::text[])",
+        ([contour_key(tile, interval) for tile in cached.values()],),
+    )}
+    products = ("dem", "contours", "hillshade") if component in ("all", "terrain") else (component,)
+    counts = dict.fromkeys(products, 0)
+    for block in blocks:
+        tile = cached.get(block)
+        existing = {
+            "dem": bool(tile),
+            "contours": bool(tile and contour_key(tile, interval) in lines),
+            "hillshade": bool(tile and (root / cache_file("hillshade", profile(LIGHT, tile.sha256))).is_file()),
+        }
+        actions = []
+        for product in products:
+            counts[product] += int(not existing[product])
+            actions.append(f"{product}={'verify_reuse' if existing[product] else 'generate'}")
+        print(f"core {block.x},{block.y} " + " ".join(actions))
+    return counts
+
+
 def import_terrain(
     settings,
     component,
@@ -148,16 +188,22 @@ def import_terrain(
     area=REGION,
     local_pbf=None,
     expected=None,
+    extract_outline=None,
 ):
     root = settings.data_root
     base = root / "global" / storage_key(area)
     with connect(settings) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         check_schema(conn)
-        blocks, tiles, absent = plan(conn, area)
-        coverage = conn.execute(
+        region = conn.execute(
             "SELECT provenance->>'sha256' FROM regions WHERE region_id=%s", (area,)
-        ).fetchone()[0]
+        ).fetchone()
+        if region is None and dry_run and extract_outline:
+            print(f"{area}: provisional footprint from Geofabrik. Exact country mask checked after OSM publication.")
+            blocks, tiles, absent = plan(conn, area, extract_outline=extract_outline)
+        else:
+            blocks, tiles, absent = plan(conn, area)
+        coverage = region[0] if region else None
     pixels = sum(b.pixels**2 for b in blocks)
     need_dem = component in ("all", "terrain", "dem")
     need_lines = component in ("all", "terrain", "contours")
@@ -175,6 +221,19 @@ def import_terrain(
     if dry_run:
         for t in tiles:
             print("acquire" if t in missing else "reuse", t.size, t.url)
+        with connect(settings) as conn:
+            counts = planned_cores(conn, root, blocks, tiles, interval, component)
+        measured = calibration()
+        # Fixture grids can have fewer pixels than a production core.
+        core_fraction = pixels / (len(blocks) * SIDE**2) if blocks else 0
+        fractions = {k: v * core_fraction / measured["grid_cores"] for k, v in counts.items()}
+        if "contours" in fractions:
+            fractions["contours"] *= measured["interval_m"] / interval
+        final = raw_bytes + sum(n * measured[k + "_bytes"] for k, n in fractions.items())
+        seconds = sum(n * measured[k + "_seconds"] for k, n in fractions.items())
+        print(f"Estimated additional final {round(final)} bytes, build {round(seconds)} s excluding transfer; "
+              f"conservative disk check allows {raw_bytes + pixels * 12} file bytes and "
+              f"{int(pixels * 48 * max(1, 20 / interval)) if need_lines else 0} database bytes.")
     if component == "all":
         from local_gis.datasets.osm import import_osm
 

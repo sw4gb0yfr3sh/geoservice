@@ -2,232 +2,322 @@
   "observed": "2026-12-23",
   "index_url": "https://download.geofabrik.de/index-v1.json",
   "index_sha256": "3a3ab6083726db775a36be1bbba527d569543710e9f00613f6b6e795a8cfdda1",
-  "sizing": "Content-Length from HEAD of the indexed PBF. Spherical extract polygon area in square kilometres; Portugal mainland uses 89,102 square kilometres.",
+  "sizing": "Dated Geofabrik PBF Content-Length. Terrain counts use provisional extract outlines on the production grid, deduplicated across borders for Europe. Mainland Portugal uses its installed mask. Areas without a core count scale the calibration by extract area.",
   "countries": {
     "ad": {
       "name": "Andorra",
       "pbf_bytes": 3507473,
-      "extract_km2": 481
+      "extract_km2": 481,
+      "grid_cores": 2,
+      "dem_source_bytes": 42615978
     },
     "al": {
       "name": "Albania",
       "pbf_bytes": 54840105,
-      "extract_km2": 37228
+      "extract_km2": 37228,
+      "grid_cores": 57,
+      "dem_source_bytes": 378845277
     },
     "at": {
       "name": "Austria",
       "pbf_bytes": 818687195,
-      "extract_km2": 85157
+      "extract_km2": 85157,
+      "grid_cores": 129,
+      "dem_source_bytes": 1111077032
     },
     "ba": {
       "name": "Bosnia-Herzegovina",
       "pbf_bytes": 163585951,
-      "extract_km2": 52214
+      "extract_km2": 52214,
+      "grid_cores": 77,
+      "dem_source_bytes": 637353850
     },
     "be": {
       "name": "Belgium",
       "pbf_bytes": 702009177,
-      "extract_km2": 32840
+      "extract_km2": 32840,
+      "grid_cores": 59,
+      "dem_source_bytes": 459219236
     },
     "bg": {
       "name": "Bulgaria",
       "pbf_bytes": 180739254,
-      "extract_km2": 127351
+      "extract_km2": 127351,
+      "grid_cores": 176,
+      "dem_source_bytes": 1171912642
     },
     "by": {
       "name": "Belarus",
       "pbf_bytes": 353788366,
-      "extract_km2": 210233
+      "extract_km2": 210233,
+      "grid_cores": 279,
+      "dem_source_bytes": 1710777418
     },
     "ch": {
       "name": "Switzerland",
       "pbf_bytes": 554045468,
-      "extract_km2": 41822
+      "extract_km2": 41822,
+      "grid_cores": 69,
+      "dem_source_bytes": 675376045
     },
     "cy": {
       "name": "Cyprus",
       "pbf_bytes": 38088470,
-      "extract_km2": 35733
+      "extract_km2": 35733,
+      "grid_cores": 56,
+      "dem_source_bytes": 121952162
     },
     "cz": {
       "name": "Czech Republic",
       "pbf_bytes": 956690633,
-      "extract_km2": 80419
+      "extract_km2": 80419,
+      "grid_cores": 115,
+      "dem_source_bytes": 940469519
     },
     "de": {
       "name": "Germany",
       "pbf_bytes": 4908256621,
-      "extract_km2": 388137
+      "extract_km2": 388137,
+      "grid_cores": 477,
+      "dem_source_bytes": 2468620911
     },
     "dk": {
       "name": "Denmark",
       "pbf_bytes": 499889618,
-      "extract_km2": 100823
+      "extract_km2": 100823,
+      "grid_cores": 141,
+      "dem_source_bytes": 430250934
     },
     "ee": {
       "name": "Estonia",
       "pbf_bytes": 125343230,
-      "extract_km2": 79317
+      "extract_km2": 79317,
+      "grid_cores": 110,
+      "dem_source_bytes": 542058336
     },
     "es": {
       "name": "Spain",
       "pbf_bytes": 1514352881,
-      "extract_km2": 753772
+      "extract_km2": 753772,
+      "grid_cores": 845,
+      "dem_source_bytes": 2743327545
     },
     "europe": {
       "name": "All of Europe",
       "pbf_bytes": 35798172074,
-      "extract_km2": 21110138
+      "extract_km2": 21110138,
+      "grid_cores": 10950,
+      "dem_source_bytes": 33481333944
     },
     "fi": {
       "name": "Finland",
       "pbf_bytes": 781702954,
-      "extract_km2": 415286
+      "extract_km2": 415286,
+      "grid_cores": 515,
+      "dem_source_bytes": 2171355178
     },
     "fo": {
       "name": "Faroe Islands",
       "pbf_bytes": 7781575,
-      "extract_km2": 33217
+      "extract_km2": 33217,
+      "grid_cores": 36,
+      "dem_source_bytes": 6669178
     },
     "fr": {
       "name": "France",
       "pbf_bytes": 5140133698,
-      "extract_km2": 792045
+      "extract_km2": 792045,
+      "grid_cores": 842,
+      "dem_source_bytes": 3676881995
     },
     "gb": {
       "name": "United Kingdom",
       "pbf_bytes": 2304692293,
-      "extract_km2": 676323
+      "extract_km2": 676323,
+      "grid_cores": 633,
+      "dem_source_bytes": 1292947683
     },
     "ge": {
       "name": "Georgia",
       "pbf_bytes": 103493323,
-      "extract_km2": 83496
+      "extract_km2": 83496,
+      "grid_cores": 93,
+      "dem_source_bytes": 524617292
     },
     "gg": {
       "name": "Guernsey",
       "pbf_bytes": 3945439,
-      "extract_km2": 8962
+      "extract_km2": 8962,
+      "grid_cores": 14,
+      "dem_source_bytes": 132631508
     },
     "gr": {
       "name": "Greece",
       "pbf_bytes": 344095654,
-      "extract_km2": 405136
+      "extract_km2": 405136,
+      "grid_cores": 487,
+      "dem_source_bytes": 1162436046
     },
     "hr": {
       "name": "Croatia",
       "pbf_bytes": 203144999,
-      "extract_km2": 106142
+      "extract_km2": 106142,
+      "grid_cores": 158,
+      "dem_source_bytes": 992000189
     },
     "hu": {
       "name": "Hungary",
       "pbf_bytes": 333554302,
-      "extract_km2": 94494
+      "extract_km2": 94494,
+      "grid_cores": 130,
+      "dem_source_bytes": 1224951559
     },
     "ie": {
       "name": "Ireland and Northern Ireland",
       "pbf_bytes": 421396391,
-      "extract_km2": 314119
+      "extract_km2": 314119,
+      "grid_cores": 231,
+      "dem_source_bytes": 415379583
     },
     "im": {
       "name": "Isle of Man",
       "pbf_bytes": 6197548,
-      "extract_km2": 8078
+      "extract_km2": 8078,
+      "grid_cores": 19,
+      "dem_source_bytes": 53065769
     },
     "is": {
       "name": "Iceland",
       "pbf_bytes": 65071147,
-      "extract_km2": 299974
+      "extract_km2": 299974,
+      "grid_cores": 289,
+      "dem_source_bytes": 430729232
     },
     "it": {
       "name": "Italy",
       "pbf_bytes": 2264946532,
-      "extract_km2": 727579
+      "extract_km2": 727579,
+      "grid_cores": 759,
+      "dem_source_bytes": 2106345536
     },
     "je": {
       "name": "Jersey",
       "pbf_bytes": 3945439,
-      "extract_km2": 8962
+      "extract_km2": 8962,
+      "grid_cores": 14,
+      "dem_source_bytes": 132631508
     },
     "li": {
       "name": "Liechtenstein",
       "pbf_bytes": 3531542,
-      "extract_km2": 165
+      "extract_km2": 165,
+      "grid_cores": 2,
+      "dem_source_bytes": 82021967
     },
     "lt": {
       "name": "Lithuania",
       "pbf_bytes": 225265990,
-      "extract_km2": 68086
+      "extract_km2": 68086,
+      "grid_cores": 92,
+      "dem_source_bytes": 681751330
     },
     "lu": {
       "name": "Luxembourg",
       "pbf_bytes": 48201810,
-      "extract_km2": 2659
+      "extract_km2": 2659,
+      "grid_cores": 9,
+      "dem_source_bytes": 149346181
     },
     "lv": {
       "name": "Latvia",
       "pbf_bytes": 142263965,
-      "extract_km2": 89065
+      "extract_km2": 89065,
+      "grid_cores": 126,
+      "dem_source_bytes": 744764105
     },
     "mc": {
       "name": "Monaco",
       "pbf_bytes": 709276,
-      "extract_km2": 184
+      "extract_km2": 184,
+      "grid_cores": 4,
+      "dem_source_bytes": 12574196
     },
     "md": {
       "name": "Moldova",
       "pbf_bytes": 101810598,
-      "extract_km2": 34973
+      "extract_km2": 34973,
+      "grid_cores": 63,
+      "dem_source_bytes": 691910550
     },
     "me": {
       "name": "Montenegro",
       "pbf_bytes": 34875370,
-      "extract_km2": 18470
+      "extract_km2": 18470,
+      "grid_cores": 33,
+      "dem_source_bytes": 273259321
     },
     "mk": {
       "name": "North Macedonia",
       "pbf_bytes": 30151691,
-      "extract_km2": 25930
+      "extract_km2": 25930,
+      "grid_cores": 40,
+      "dem_source_bytes": 463736014
     },
     "mt": {
       "name": "Malta",
       "pbf_bytes": 9047062,
-      "extract_km2": 4995
+      "extract_km2": 4995,
+      "grid_cores": 13,
+      "dem_source_bytes": 11279320
     },
     "nl": {
       "name": "Netherlands",
       "pbf_bytes": 1418000688,
-      "extract_km2": 56696
+      "extract_km2": 56696,
+      "grid_cores": 83,
+      "dem_source_bytes": 379639851
     },
     "no": {
       "name": "Norway",
       "pbf_bytes": 1382009188,
-      "extract_km2": 2385907
+      "extract_km2": 2385907,
+      "grid_cores": 1050,
+      "dem_source_bytes": 2435862800
     },
     "pl": {
       "name": "Poland",
       "pbf_bytes": 2133095466,
-      "extract_km2": 338267
+      "extract_km2": 338267,
+      "grid_cores": 410,
+      "dem_source_bytes": 2182440943
     },
     "pt": {
       "name": "Portugal",
       "pbf_bytes": 431728116,
-      "extract_km2": 1774333
+      "extract_km2": 1774333,
+      "grid_cores": 382,
+      "dem_source_bytes": 799068048
     },
     "pt/mainland": {
       "name": "Portugal (mainland)",
       "pbf_bytes": 431728116,
-      "extract_km2": 89102
+      "extract_km2": 89102,
+      "grid_cores": 133,
+      "dem_source_bytes": 779467024
     },
     "ro": {
       "name": "Romania",
       "pbf_bytes": 336308169,
-      "extract_km2": 250162
+      "extract_km2": 250162,
+      "grid_cores": 316,
+      "dem_source_bytes": 2102206307
     },
     "rs": {
       "name": "Serbia",
       "pbf_bytes": 244974873,
-      "extract_km2": 78781
+      "extract_km2": 78781,
+      "grid_cores": 118,
+      "dem_source_bytes": 958748141
     },
     "ru": {
       "name": "Russian Federation",
@@ -237,32 +327,66 @@
     "se": {
       "name": "Sweden",
       "pbf_bytes": 1123524216,
-      "extract_km2": 583972
+      "extract_km2": 583972,
+      "grid_cores": 700,
+      "dem_source_bytes": 2540218934
     },
     "si": {
       "name": "Slovenia",
       "pbf_bytes": 315517445,
-      "extract_km2": 20985
+      "extract_km2": 20985,
+      "grid_cores": 37,
+      "dem_source_bytes": 421939456
     },
     "sk": {
       "name": "Slovakia",
       "pbf_bytes": 350328874,
-      "extract_km2": 49652
+      "extract_km2": 49652,
+      "grid_cores": 79,
+      "dem_source_bytes": 782742298
     },
     "tr": {
       "name": "Turkey",
       "pbf_bytes": 657793709,
-      "extract_km2": 987575
+      "extract_km2": 987575,
+      "grid_cores": 1101,
+      "dem_source_bytes": 4072832160
     },
     "ua": {
       "name": "Ukraine",
       "pbf_bytes": 888560443,
-      "extract_km2": 691482
+      "extract_km2": 691482,
+      "grid_cores": 819,
+      "dem_source_bytes": 4292163072
     },
     "xk": {
       "name": "Kosovo",
       "pbf_bytes": 30965243,
-      "extract_km2": 11240
+      "extract_km2": 11240,
+      "grid_cores": 26,
+      "dem_source_bytes": 386068948
     }
+  },
+  "calibration": {
+    "areas": [
+      "europe/cz",
+      "europe/si"
+    ],
+    "interval_m": 20,
+    "pbf_bytes": 1272208078,
+    "osm_final_db_bytes": 6756573184,
+    "osm_peak_db_bytes": 20051378176,
+    "osm_build_seconds": 563.653,
+    "db_peak_margin": 1.25,
+    "extract_km2": 101404,
+    "grid_cores": 152,
+    "source_tiles": 35,
+    "dem_source_bytes": 1362408975,
+    "dem_bytes": 548712448,
+    "dem_seconds": 91.321,
+    "contours_bytes": 701800448,
+    "contours_seconds": 147.899,
+    "hillshade_bytes": 153600000,
+    "hillshade_seconds": 12.835
   }
 }

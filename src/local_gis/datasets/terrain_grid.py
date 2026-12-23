@@ -27,18 +27,24 @@ class Block:
         return self.x - m, self.y - m, self.x + side + m, self.y + side + m
 
 
-def plan(conn, area):
+def plan(conn, area, *, extract_outline=None):
     # The complete core is reusable by neighbours. Read source cells for its entire
     # footprint plus the resampling kernel, even at an administrative boundary.
-    mask = conn.execute(
-        "SELECT ST_AsEWKB(ST_Transform(coverage,%s)) FROM regions WHERE region_id=%s", (TERRAIN_SRID, area)
-    ).fetchone()
+    if extract_outline is not None:
+        mask = conn.execute(
+            "SELECT ST_AsEWKB(ST_Transform(ST_CollectionExtract(ST_MakeValid(ST_GeomFromGeoJSON(%s::text)),3),%s))",
+            (extract_outline, TERRAIN_SRID),
+        ).fetchone()
+    else:
+        mask = conn.execute(
+            "SELECT ST_AsEWKB(ST_Transform(coverage,%s)) FROM regions WHERE region_id=%s", (TERRAIN_SRID, area)
+        ).fetchone()
     if not mask:
         raise PublicationError("Import the selected OSM coverage before planning terrain.")
     rows = conn.execute(
         """
-        WITH mask AS (SELECT ST_GeomFromEWKB(%s) g)
-        SELECT i,j FROM mask, ST_SquareGrid(%s,g) WHERE ST_Intersects(geom,g) ORDER BY i,j
+        WITH parts AS (SELECT (ST_Dump(ST_GeomFromEWKB(%s))).geom g)
+        SELECT DISTINCT i,j FROM parts, ST_SquareGrid(%s,g) WHERE ST_Intersects(geom,g) ORDER BY i,j
     """,
         (mask[0], PIXEL * SIDE),
     ).fetchall()

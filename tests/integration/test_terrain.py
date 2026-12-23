@@ -107,7 +107,7 @@ def assert_queryable(settings):
         """, ("tile_lines",)).fetchone()
 
 
-def test_manual_all_and_refresh(isolated, monkeypatch):
+def test_manual_all_and_refresh(isolated, monkeypatch, capsys):
     root = isolated.data_root
     local = root / "tiles"
     base = root / "global" / storage_key(REGION)
@@ -120,6 +120,13 @@ def test_manual_all_and_refresh(isolated, monkeypatch):
     assert not any(d.active for d in terrain.components(isolated).values())
     assert main(args) == 0
     assert_queryable(isolated)
+    capsys.readouterr()
+    assert main(COMMAND + ["terrain", "--dry-run"]) == 0
+    plans = [row for row in capsys.readouterr().out.splitlines() if row.startswith("core ")]
+    assert plans and all("dem=verify_reuse contours=verify_reuse hillshade=verify_reuse" in row for row in plans)
+    assert main(COMMAND + ["contours", "--interval-m", "10", "--dry-run"]) == 0
+    plans = [row for row in capsys.readouterr().out.splitlines() if row.startswith("core ")]
+    assert plans and all("contours=generate" in row for row in plans)
     client = TestClient(create_app(isolated))
     for col, row, state in [(30, 30, "ok"), (67, 47, "nodata"), (67, 75, "ok")]:
         result = client.get("/reverse-geocode", params=point(col, row))

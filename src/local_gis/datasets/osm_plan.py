@@ -1,5 +1,6 @@
 """Capacity estimates for a fresh revision while the prior revision remains online."""
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -7,8 +8,10 @@ from pathlib import Path
 from local_gis.db import connect
 from local_gis.storage_report import GIB, database_disk, file_usage
 
-# Measured published mainland revision, including its GiST and secondary indexes.
-PT_PBF, PT_TABLES, PT_SECONDS = 431410688, 2177187840, 205.165164
+# The Windows launcher and the service use the same measured workload.
+def calibration():
+    path = Path(__file__).resolve().parents[3] / "config/country-choices.json"
+    return json.loads(path.read_bytes())["calibration"]
 
 
 def resources():
@@ -29,7 +32,9 @@ def resources():
 def estimate(root, areas, extracts, config, db_used, db_free, data_used, data_free, shared_disk=False):
     memory, cpu = resources()
     total = sum(e.size for e in extracts)
-    final = round(total * PT_TABLES / PT_PBF)
+    measured = calibration()
+    factor = total / measured["pbf_bytes"]
+    final = round(factor * measured["osm_final_db_bytes"])
     large = total >= 8 * GIB or any(e.id == "europe" for e in extracts)
     inputs = []
     remaining = 0
@@ -53,7 +58,7 @@ def estimate(root, areas, extracts, config, db_used, db_free, data_used, data_fr
     flat = 128 * GIB if large else 0  # conservative planning allowance, refined from PBF max node ID
     work = merged + flat + (128 << 20)
     # Middle tables, validation/index builds and WAL are additional to the published tables.
-    db_peak = 3 * final + (256 << 20)
+    db_peak = round(factor * measured["osm_peak_db_bytes"] * measured["db_peak_margin"]) + (256 << 20)
     reserve = config.free_space_reserve_gib * GIB
     additional = remaining + work + db_peak
     refusals = []
@@ -77,8 +82,8 @@ def estimate(root, areas, extracts, config, db_used, db_free, data_used, data_fr
         estimated_work_bytes=work,
         flat_nodes_bytes=flat,
         download_remaining_bytes=remaining,
-        estimated_build_seconds=max(1, round(total * PT_SECONDS / PT_PBF)),
-        estimate_basis=f"Portugal: {PT_PBF} PBF bytes, {PT_TABLES} DB bytes, {PT_SECONDS}s build; excludes download.",
+        estimated_build_seconds=max(1, round(factor * measured["osm_build_seconds"])),
+        estimate_basis="Measured Czechia + Slovenia build, with 25% peak margin plus WAL allowance. Transfer excluded.",
         data_free_bytes=data_free,
         db_free_bytes=db_free,
         shared_live_filesystem=shared_disk,
@@ -92,7 +97,7 @@ def estimate(root, areas, extracts, config, db_used, db_free, data_used, data_fr
         cache_mb=0 if large else max(1, min(total // (1 << 20) + 1, memory // (4 << 20))),
         warnings=(
             ["Limited visible RAM for this selection. Inspect WSL and container limits."]
-            if memory < max(2 * GIB, min(total, 16 * GIB))
+            if memory < (32 * GIB if large else max(2 * GIB, min(total, 16 * GIB)))
             else []
         ),
         refused=refusals,

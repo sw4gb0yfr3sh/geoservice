@@ -29,8 +29,12 @@ def generate(dem, target, interval):
         out.CommitTransaction()
 
 
+def contour_key(tile, interval):
+    return profile("clip-east-north-v1", tile.sha256, interval)
+
+
 def cache_lines(settings, tile, interval, work):
-    key = profile("clip-east-north-v1", tile.sha256, interval)
+    key = contour_key(tile, interval)
     with connect(settings) as conn:
         conn.execute("SET LOCAL statement_timeout='5min'")
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))

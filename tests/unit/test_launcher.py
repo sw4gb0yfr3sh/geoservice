@@ -202,7 +202,8 @@ ACTIONS = {"docker compose ps": RUNNING, PREFIX + "storage report": json.dumps(
     PREFIX + "datasets osm-selection": json.dumps(dict(areas={"europe/me":"montenegro"}, inputs=[],
         download_remaining_bytes=10, estimated_build_seconds=60, estimated_db_peak_additional_bytes=100,
         estimated_work_bytes=50, db_free_bytes=1024, data_free_bytes=2048, warnings=[])),
-    "cat config/country-choices": json.dumps({"observed": "test", "countries": {
+    "cat config/country-choices": json.dumps({"observed": "test",
+        "calibration": json.loads(Path("config/country-choices.json").read_bytes())["calibration"], "countries": {
         "me": {"name": "Montenegro", "pbf_bytes": 32000000, "extract_km2": 14000}}}),
     "docker compose run --detach": JOB, "docker inspect": "0"}
 
