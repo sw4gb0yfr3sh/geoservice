@@ -1,5 +1,24 @@
 # Implementation status
 
+## Prompt 16 · Portable data packs
+
+`pack export`, `verify`, `list` and `restore [--dry-run]` use a format 1 manifest and a parallel, compressed PostgreSQL directory dump. A completed export contains the hashes and byte lengths of all payload files. The portable copy contains source data only when requested. A restore validates the new database and geographic root before activating both through a single selector. The previous database and files remain available. The [maintenance guide](maintenance.md#backup-and-restore-drill) covers external mounts, recovery after reinstall, rollback, and the original CLI spellings.
+
+**Real exFAT drill, 2026-12-23.** The calibration installation used Montenegro’s real OSM, DEM, 20 m contours and hillshade. Mainland Portugal was registered with no published revisions in this isolated installation. All external writes went to `L:\geoservide_tmp\`. Windows identified L: as exFAT. Both the source and recovery services used Linux storage for the live database and geographic root. The pack omitted raw sources.
+
+| Final pack from commit `828d0fe` | Measured result |
+|---|---:|
+| `geoservice-20261223T164556Z-a17f5ec5` | 372,182,298 bytes, 88 payload files plus manifest |
+| Export, including verification and rename on exFAT | 33.922 s |
+| Restore from read-only exFAT, including validation and activation | 22.289 s |
+| Podgorica elevation before and after | 45.51 m |
+
+The complete catalog and point response matched. The topographic PNG SHA-256 matched byte for byte (`31fce4118b4241d4c87d5d5e88cd397a4a6c5795453a68db54d29bf25fd965d3`). A prior successful restore into the empty recovery project took 23.188 s. The final restore ran alongside that revision and retained it. The external test folder also retains the earlier verified pack and a diagnostic `.partial` directory from the first trial, which exposed an unused topology extension dependency. The exporter now omits that extension from the service dump. Pack listing skips the partial directory.
+
+**Recovery checks.** The full offline suite passed all 220 tests in 151.16 s of pytest time. It covered a damaged dump file, interruption before publication, refusal of an incompatible PostgreSQL major, raw-source inclusion, and restoring an actual migration-006 database through migration 007. The fixture restore into a separate Compose project also exercised PostgreSQL 17 → 18 with PostGIS 3.7, restarted the restored API, and compared its complete catalog, point response and rendered topographic PNG with the originals. The operator’s running service passed its smoke checks with mainland Portugal and Montenegro ready.
+
+**Europe planning estimate.** The Prompt 13 provider sizes give a Europe-to-Montenegro PBF ratio of 1,026. Multiplying the measured 372 MB pack and first drill times (34.87 s export, 23.19 s restore) by that ratio gives approximately 382 GB, 10 hours to export and 6.6 hours to restore. This extrapolation assumes the same compression, terrain-to-vector ratio, revision history and throughput. Land area, contour density and retained revisions vary independently of PBF size. Run the export’s free-space check on the assembled installation for its actual requirement. Whole-Europe transfer, physical NTFS media and a change of PostGIS major remain unmeasured.
+
 ## Prompt 15 · European labels, administrative meanings and country maps
 
 The deployed API 0.4.0 accepts `extent=country` on `POST /maps/gpx`. It fits the installed area and the route in EPSG:3035. Local route maps retain their UTM default. Country views and route views at 1:250,000 or smaller scales read the indexed overview layers. The fitted frame limit is 4,500 km per axis. The ordinary route span limit remains 900 km. Mainland Portugal’s OSM revision 1 gained the overview tables from its local data. The same operation completed on the retained upgrade-drill copy. Montenegro reused the overview tables already present in revision 5.
