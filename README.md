@@ -18,7 +18,7 @@ Windows client → localhost:8000 → FastAPI (gis)
                                       ↑ local styles, vectors and terrain
 ```
 
-A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. OSM, tiled terrain and route maps are verified on mainland Portugal and Montenegro. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [Release verification](docs/implementation-status.md#v1-release-handoff)
+A clean installation starts with empty dataset slots. The catalog supports shared revisions across areas and point lookups auto-detect installed coverage. OSM, tiled terrain and route maps are verified on mainland Portugal and in Montenegro, Czechia and Slovenia. The release fixture exercises all five routes. On 2026-12-22 the catalog upgrade preserved all four ready mainland components and the Lisbon and Porto elevation samples. The separate nationwide acceptance procedure covers additional geographic and rendering checks. V1 covers mainland Portugal. Photo handling, metadata writing, interactive UI, routing and trail-node numbering belong outside this service. [Architecture](docs/architecture.md) · [API examples](docs/api.md) · [V2 acceptance and capacity](docs/implementation-status.md#prompt-18--calibration-and-europe-acceptance)
 
 Send `extent=country` with a GPX map request to show the route within its installed country or subarea. The four presets follow the area’s preferred label language and can select a translation explicitly. Point and timestamp results identify the country policy used to interpret administrative levels. [Map request and limits](docs/api.md#post-mapsgpx) · [Label languages](docs/map-styles.md#label-languages-and-fonts)
 
@@ -43,7 +43,7 @@ The menu starts, stops, restarts and rebuilds the service, follows logs (Ctrl+C 
 
 After setup, choose **Restore and activate a pack** to recover a previous installation, or **Choose countries** followed by **Plan and import selection**. First-time setup also offers both paths immediately. Choosing countries saves the selection without starting a download.
 
-The chooser accepts country codes, canonical IDs, group names such as `Balkans` and `Nordics`, or `All of Europe` alone. Its dated offline table shows installed layers, available space, estimated uncached downloads, peak working disk and build minutes. PBF sizes come from provider metadata. Terrain estimates scale the measured mainland build by provider extract area, including sea and edge context. The OSM model uses the measured Portugal import; build times exclude transfer. Shared inputs, compression, terrain complexity and the chosen contour interval change the result. The import action runs a current metadata-only OSM preflight and plans terrain for known coverage. Newly imported areas receive an exact tile and space check after OSM publication. [Geofabrik European extracts](https://download.geofabrik.de/europe.html) · [Calibration measurements](docs/implementation-status.md)
+The chooser accepts country codes, canonical IDs, group names such as `Balkans` and `Nordics`, or `All of Europe` alone. Its dated offline table shows installed layers, available space, estimated uncached downloads, peak working disk and build minutes. PBF sizes come from provider metadata. OSM estimates scale the measured Czech–Slovenian import by compressed PBF size. Terrain estimates use the calibrated 30 m grid and 20 m contour build. Build minutes exclude transfer. Shared inputs, compression, terrain complexity and the chosen contour interval change the result. The import action checks current OSM metadata and plans terrain from installed masks or provisional extract outlines. It checks the exact footprint after OSM publication. [Geofabrik European extracts](https://download.geofabrik.de/europe.html) · [Calibration measurements](docs/implementation-status.md)
 
 From PowerShell in the checkout:
 
@@ -99,7 +99,7 @@ The first build needs internet for images, Debian packages and documentation ass
 
 Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) or [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) from Windows. Only IPv4 loopback is published. PostgreSQL stays on the Compose network.
 
-- **HTTP 200** with `status: ok` and `ready: false` means the platform works and geographic data is unavailable. This is expected on first start. Basic geographic readiness requires a published OSM revision. Check individual terrain components separately.
+- **HTTP 200** with `status: ok` and `ready: false` means the service and schema work and the mainland OSM slot is unavailable. This is expected on first start. Inspect `area_readiness` for other countries and `/datasets` for their terrain components.
 - **HTTP 503** with `database_unavailable` means check the database container and credentials. For `schema_unavailable`, check migration history and PostGIS. Run `docker compose exec gis python -m local_gis.db.migrate` to apply pending files. Health reads the catalog and checks local raster presence and size offline.
 
 ## Quickstart with synthetic data
@@ -142,6 +142,8 @@ docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe
 docker compose exec -T gis python -m local_gis.cli datasets osm-selection europe/me europe/si --apply
 docker compose exec -T gis python -m local_gis.cli datasets status europe/me
 ```
+
+For a continental installation, follow the [whole-Europe operator procedure](docs/maintenance.md#whole-europe-import) and review the [calibration measurements](docs/implementation-status.md#prompt-18--calibration-and-europe-acceptance) before choosing All of Europe.
 
 A disjoint selection can coexist with mainland Portugal. Point and timestamp clients use the published area masks automatically. Country imports provide OSM and indexed overview tables. Run the terrain selection for those same installed masks to enable topographic maps. See [selection, recovery and planning estimates](docs/data-sources.md#european-osm-selections).
 

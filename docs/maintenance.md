@@ -1,4 +1,4 @@
-# Operating the mainland Portugal service
+# Operating the European GIS service
 
 Use the [README import commands](../README.md#import-mainland-elevation-and-contours) from WSL. The [source guide](data-sources.md#copernicus-glo-30) explains tile identity and terms. All file arguments refer to container paths. Keep a single writable Linux filesystem under `/data` for staging and derived files. Publication uses a hard link to a new name and removes the staging link. Keep the PostgreSQL named volume separate.
 
@@ -39,7 +39,7 @@ The CLI explicitly rechecks even inside the TTL. The optional health request reu
 | `newer_available` | A later dated provider snapshot has a different checksum, or a derived product needs regeneration against a changed parent or processing profile. |
 | `unknown` | No reliable comparison, including missing inputs, operator-supplied OSM without a provider checksum, unavailable metadata and ambiguous same-day replacements. Read the UTC `checked_at` as the time of the attempt. |
 
-For a comparable OSM import the checker follows bounded HEAD redirects to the dated Portugal PBF, validates its date and length, and requests only its dated checksum sidecar (maximum 512 bytes). The metadata worker permits up to three transport attempts with short backoff. `FRESHNESS_TIMEOUT_SECONDS` bounds the entire provider subprocess including DNS, retries and slow reads (default 8 s, range 1–30). DB connection and statement timeouts apply separately. An offline provider sets OSM to `unknown` and leaves usable geography available. The pinned 2021 AWS GLO-30 distribution has no independent latest-release comparison in this service. DEM therefore returns `unknown` without raster requests. Contours use their published interval, parent ID and GDAL processing profile. A failed request for a different interval leaves the old interval in effect. [Geofabrik Portugal](https://download.geofabrik.de/europe/portugal.html) · [Copernicus DEM registry](https://registry.opendata.aws/copernicus-dem/)
+For a legacy mainland OSM import the checker follows bounded HEAD redirects to the dated Portugal PBF, validates its date and length, and requests only its dated checksum sidecar (maximum 512 bytes). The metadata worker permits up to three transport attempts with short backoff. `FRESHNESS_TIMEOUT_SECONDS` bounds the entire provider subprocess including DNS, retries and slow reads (default 8 s, range 1–30). DB connection and statement timeouts apply separately. An offline provider sets OSM to `unknown` and leaves usable geography available. The pinned 2021 AWS GLO-30 distribution has no independent latest-release comparison in this service. DEM therefore returns `unknown` without raster requests. Contours use their published interval, parent ID and GDAL processing profile. A failed request for a different interval leaves the old interval in effect. [Geofabrik Portugal](https://download.geofabrik.de/europe/portugal.html) · [Copernicus DEM registry](https://registry.opendata.aws/copernicus-dem/)
 
 ## Check storage and inputs
 
@@ -51,9 +51,7 @@ docker compose exec -T db df -h /var/lib/postgresql/data
 docker compose exec -T gis df -h /data
 ```
 
-On an empty root, the default plan estimates 2.05 GB for DEM storage, 3.02 GB for a separate contour run and 8.65 GB for contour database work. These are decimal estimates, independent of OSM, old revisions, backups and optional relief. The plan uses projected envelope pixels, 7 bytes each for DEM or 2 for hillshade, missing raw bytes and 128 MiB scratch per run. Contours allow 16 bytes per pixel for staging and 48 for PostGIS, increased proportionally for intervals under 20 m. Actual vector complexity, disk growth and runtime need full-scale measurement. Check both volumes and host free space.
-
-For a measured snapshot on 2026-12-21, the working OSM-only database occupied 2,195,347,123 bytes including its indexes and catalog. The geographic tree used 412 MiB on the host. Nationwide terrain, peak staging space and WAL are additional. Inspect both filesystems before importing, backing up or restoring. A restore needs space for a second database, indexes and geographic root while the original is still present.
+The OSM plan reports remaining acquisition, final and additional peak database usage, staging, flat-node allowance and visible resources. The terrain plan uses intersecting EPSG:3035 cores, pinned source bytes and the chosen interval. Exact country masks become available after OSM publication. Keep the prior revisions, WAL, pack destination and a second database and data root for a recovery drill in the capacity budget. [Calibration and whole-Europe estimates](implementation-status.md)
 
 ```bash
 docker compose exec -T gis du -sh /data/global
@@ -224,3 +222,31 @@ detail vdisk
 compact vdisk
 exit
 ```
+
+## Whole-Europe import
+
+**Pending operator acceptance.** The Europe choice uses Geofabrik's Europe extract and the country IDs that the cached index maps to it. Russia is a separate choice. The supported mainland Portugal subarea and a country-wide Portugal selection have different IDs. An existing mainland revision remains usable. A whole-Europe OSM revision shares one set of tables across its member countries. Terrain publishes per area, so other areas can serve requests while a later area's terrain is building.
+
+1. Review the [calibration table and sizing assumptions](implementation-status.md#prompt-18--calibration-and-europe-acceptance). Budget for the existing installation, staging, WAL, the new ready data, a separate pack destination and a second Linux installation for recovery. Check free space on the physical Windows drives as well as inside WSL and Docker. Set the operator's disk budget, reserve, parallelism and contour interval in `geoservice.yaml`. For a larger WSL memory limit, edit the Windows user's `.wslconfig` under `[wsl2]`, save work, run `wsl --shutdown`, restart Docker and recheck the import plan's visible memory. [Microsoft WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+2. From PowerShell in the checkout, choose an external pack directory and save a recovery point for the current installation. Set `$PackDirectory` to an existing or creatable directory on the intended mounted disk. Set `$PreviousPack` to the complete directory printed by export.
+
+   ```powershell
+   python geoservice.py storage --json
+   python geoservice.py pack-location transfer $PackDirectory
+   python geoservice.py pack-export --location transfer
+   python geoservice.py pack-verify $PreviousPack
+   python geoservice.py choose-countries "All of Europe"
+   ```
+
+3. Inspect the preflight before authorizing bulk acquisition. From WSL, these commands read provider metadata, plan source and derived tiles, and leave published data intact. Inspect the individual area estimates alongside the continental total. Areas share boundary tiles. Do not add independent country peaks to size a sequential installation.
+
+   ```bash
+   gis() { docker compose exec -T gis python -m local_gis.cli "$@"; }
+   gis datasets osm-selection europe --dry-run
+   gis datasets terrain-selection europe --interval-m 20 --dry-run
+   ```
+
+4. Once the operator accepts the footprint, run `python geoservice.py import-selection` in PowerShell and confirm. The worker verifies the dated PBF and uses osm2pgsql slim mode, zero node cache and a flat-node file for the continental import. It refines the scratch allowance from the maximum actual node ID. Publication validates area masks, expected layers, sample places and indexes. Terrain acquisition verifies source tiles and builds DEM, contours and hillshade against the published masks. To reconnect after closing the launcher, run `python geoservice.py import-progress`. If the worker exits unsuccessfully, correct its reported problem, inspect `datasets list` and rerun the plan. [osm2pgsql large imports](https://osm2pgsql.org/doc/manual.html)
+5. Inspect `gis datasets list --json` and `python geoservice.py storage --json`. Require all four components ready for every intended area. Exercise each country's public sample points, interpolated tracks, local maps and country extents, including northern latitudes and native-script labels. An OSM revision alone does not establish terrain readiness.
+6. Export a **new** pack after validation. Run `python geoservice.py pack-export --location transfer`, then `python geoservice.py pack-verify $NewPack`. Raw sources are optional. On a separate project with empty Linux storage, run `python geoservice.py setup --restore-pack $NewPack`, compare inventories, point and track responses and rendered maps with outbound networking blocked, then restart and repeat. Keep the prior pack until the recovery drill is accepted.
+7. Reclaim unused staging, source copies or superseded data only after identifying their owners, checking revision references and confirming removal. Deleting a file inside WSL can leave its Windows disk image at its previous size. Follow the [tested offline compaction procedure](#reclaim-physical-windows-disk-space) for the correct disk, then recheck the service and host free space.

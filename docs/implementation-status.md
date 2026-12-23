@@ -1,5 +1,74 @@
 # Implementation status
 
+## Prompt 18 · Calibration and Europe acceptance
+
+The operator authorized Czechia and Slovenia alongside the existing mainland Portugal and Montenegro installation. The dated Geofabrik extracts (2026-12-22) shared OSM revision 13. Czechia published DEM/contours/hillshade revisions 14/15/16, Slovenia 17/18/19. Both pre-existing area inventory objects matched their pre-import snapshots in full, including ready revisions 1/9/10/11 and 5/6/7/8 respectively. The calibration used the 30 m grid and 20 m contours.
+
+### Measured import
+
+The first attempt verified both downloads and then refused publication. Prague's municipal and regional boundary is the **same** level-4 relation, 435514. Brno and both Slovenian probes had distinct level-8 municipal boundaries. A country-specific fallback now preserves Prague's original level in both roles. Retrying verified both cached PBFs in 2.81 s. The successful apply took 944.99 s with cached PBFs and uncached DEM inputs. Adding the first acquisition and subtracting repeat verification gives about **18 min 27 s** of productive cold work. The two measured apply attempts, including the rejected build, took **28 min 10 s** combined. Operator and diagnostic time between attempts is excluded.
+
+| Stage | Czechia | Slovenia | Persistent addition / transient peak |
+|---|---:|---:|---|
+| OSM download, hash and provenance | 956,690,633 B / 116.59 s | 315,517,445 B / 47.69 s | 1.272 GB of retained PBFs |
+| OSM merge, import, validation and overview indexes | 563.65 s shared | same revision | DB +6.757 GB final, +20.051 GB sampled peak. Merge scratch peaked at 1.277 GB |
+| GLO-30 acquisition and verification | 25 tiles, 940,469,519 B / 86.14 s | 10 tiles, 421,939,456 B / 38.71 s | 1.362 GB of retained source COGs |
+| DEM build | 115 cores / 68.97 s | 37 cores / 22.35 s | Raster growth 412.60 / 136.11 MB, also the sampled file peaks |
+| Contour generation and indexing | 99.44 s | 48.46 s | DB +447.82 / +253.98 MB final, +450.34 / +253.98 MB peak. Separate scratch peaked at 7.32 / 22.36 MB |
+| Hillshade build | 9.81 s | 3.03 s | Raster growth 112.67 / 40.93 MB, also the sampled file peaks |
+| Complete terrain stage | 265.05 s | 113.01 s | Includes validation, publication and catalog work |
+
+The probes sampled at stage boundaries and approximately every three seconds. File columns count allocated blocks, database measurements use `pg_database_size` and WAL is measured separately. Relative to the pre-download installation, combined DB, WAL and geographic files grew **11.122 GB final** and **22.920 GB at the largest simultaneous sample**. Cluster WAL peaked at 1.091 GB. The completed four-area DB was 10.935 GB. Peak combined worker and database cgroup usage was **10.940 GB including cache**, or **2.230 GB** counting anonymous memory, shared memory and kernel allocations. The selection ran with two import workers and 15.58 GiB of visible memory. Peaks between samples, host OS memory, Docker images and host VHDX allocation are outside these measurements. The final Slovenian contour stage briefly overlapped a read-only footprint calculation using temporary geometry in PostGIS.
+
+### Portable pack and offline recovery
+
+The sources-off four-area pack measured **6,900,274,792 bytes**, including 696 payload files and its manifest. The compressed PostgreSQL directory accounted for 5,078,079,647 bytes. Commit `9e30e99`, PostgreSQL 17.12, PostGIS 3.7.0 and schema `007_terrain_tiles.sql` are recorded in the manifest. Export to the configured exFAT directory took **453.65 s**, including checksum verification and final rename. Restore from the read-only pack into a fresh Linux database and data revision took **363.69 s**, including verification, migration checks, row counts, per-area lookups and activation. A separate verified dry run preceded that measurement. The timings cover all four areas and retained revision history.
+
+First-time launcher setup created new credentials in a fresh local Git clone with its own project, volume and empty geographic root. The configured pack location listed the four-area pack as compatible. The empty project was then run on a Docker internal network without published ports. Both containers had exactly one network attachment. The complete HTTP catalog, four public point responses, exact and interpolated track results and eight rendered PNG digests were identical to the live baseline, both after restore and after a database/service restart. The previous database and root were retained and the disposable project was stopped. Repeat the HTTP checks with `docker compose exec -T gis python -m tests.acceptance.calibration` on an installation containing these areas. Add `--previews /data/exports/calibration` to retain the public maps.
+
+| Real probe | Municipal level | DEM height | Route output |
+|---|---:|---:|---|
+| Lisboa | 7 | 69.43 m | EPSG:32629 |
+| Podgorica | 6 | 45.51 m | EPSG:32634 |
+| Praha | 4 | 219.70 m | EPSG:32633 |
+| Ljubljana | 8 | 309.93 m | EPSG:32633 |
+
+All country views used EPSG:3035. With `lang=sr`, both the point and track returned Главни град Подгорица. A separate disposable preset check using `field: name:sr` visibly rendered Жабљак, Никшић and Цетиње from the real Montenegro extract.
+
+### Whole-Europe estimate
+
+**Pending operator acceptance.** No continental PBF was downloaded. The dated PBF header measured 35,798,172,074 bytes. For the 49 mapped area IDs, 48 provider outlines intersected **10,950 unique projected cores** and **1,413 unique published source COGs** totalling **33,481,333,944 bytes**. These are provisional footprints including edge context and some water. Exact ISO-clipped masks and the installed base can reduce the work. Russia is outside this selection. The calculation uses decimal GB, a fresh install and one active generation. Both documented CLI dry runs completed. The terrain preflight printed all 49 areas, using 46 provisional outlines and three installed country masks. The separate Czech–Slovenian repeat plan found all 152 DEM, contour and hillshade keys reusable and zero additional source bytes.
+
+| Component | Estimated final | Peak / allowance | Estimated elapsed |
+|---|---:|---:|---:|
+| OSM input and database | 35.8 GB source + 190.1 GB DB | 705.5 GB additional DB including margin, 137.4 GB flat nodes plus scratch | 1.28 h transfer + 4.41 h build |
+| GLO-30 sources | 33.5 GB | Included in retained files | 0.85 h transfer |
+| Projected DEM and overviews | 39.5 GB | Built one core at a time | 1.83 h |
+| 20 m indexed contours | 50.6 GB | Per-core transient work also needs free space | 2.96 h |
+| Hillshade and overviews | 11.1 GB | Built one core at a time | 0.26 h |
+| **Live total** | **360.6 GB** | **878.9 GB additional working allowance** during OSM, plus existing revisions, reserve and host overhead | **9.45 h build + 2.14 h transfer**, about **11.6 h** |
+| Separate sources-off pack | **162 GB** on the pack disk | For a recovery drill allow approximately **291 GB** for another database and derived files, plus restore/index working space | **3.0 h export, 2.4 h restore** |
+| WSL memory | **32 GiB visible recommended as a starting point** | Allow room for Windows and Docker in addition | Two-worker calibration. Continental throughput unverified |
+
+The pack estimate applies the observed 0.464 compressed-dump/database ratio to the projected OSM and contour DB bytes, then adds derived raster bytes at their existing compression. Export and restore times scale from the four-area exFAT pack by that projected size. This assumes one ready generation and comparable storage throughput.
+
+OSM scales by 28.14× compressed input. The planner uses 5.31 bytes final DB per PBF byte and 15.76 bytes sampled peak per PBF byte, then adds a 25% peak margin and 256 MiB allowance. Terrain scales the measured product totals by 10,950 / 152 cores. The chooser uses the provisional per-extract counts when available. Transfer time scales by bytes at the observed throughputs. Mountains, urban density, hardware, provider throughput, index builds and old revisions affect these numbers. The continental flat-node path changes the balance between RAM, disk cache and database I/O. The 32 GiB recommendation leaves room above the measured 10.2 GiB cache-inclusive country peak. It is an engineering allowance, not a measured continental minimum. Inspect the physical disks behind both virtual filesystems. [Whole-Europe procedure and exact commands](maintenance.md#whole-europe-import) · [osm2pgsql memory and flat nodes](https://osm2pgsql.org/doc/manual.html)
+
+### Release verification
+
+On final implementation commit `15694ec`, `bash tests/acceptance/fixture.sh` passed **237 tests, zero skipped**, in 156.62 s of pytest time. The release also rendered all four fixture styles in PNG, SVG and PDF before and after restart. An earlier run exposed a drawing-order dependency on optional OSM identity columns. The final renderer sorts its bounded results by rendered category, caption and geometry, which also works with minimal layers. The final CLI accepts `europe` for terrain planning as well as OSM planning. With the final image on both the live service and the recovered pair, all four real areas again matched byte for byte before and after restart. The separate `PACK_TEST_DB_IMAGE=postgis/postgis:18-3.7 bash tests/acceptance/pack.sh` drill reproduced its PostgreSQL 17 fixture catalog, lookup and PNG on PostgreSQL 18. The live smoke test and tracked-file portability scan passed.
+
+### V2 requirement review
+
+| Requirement | Evidence and scope |
+|---|---|
+| §§1–3. Existing data, region catalog and acquisition | Upgrade-on-copy and legacy alias tests in Prompt 11. The calibration preserved both existing real inventories, published both new countries in one deduplicated revision, and rejected the faulty city mapping before publication. Geofabrik index, dated checksums, ISO masks and generic raw administrative levels are covered by the selection suite. Only four real areas have been exercised end to end. |
+| §4. Terrain and cartography | Prompt 14 fixtures cover all three latitude bands, source absence versus nodata, contour ownership, hillshade boundaries and metric scale. Prompt 15 exercised Greek and Cyrillic labels in PNG, SVG and PDF and all four distinct presets. This run checked UTM zones 29N, 33N and 34N and country overviews in EPSG:3035. The Czech overview showed legible České Budějovice and Ústí nad Labem. The Ljubljana route, markers, 500 m bar and attribution were visible despite dense city-centre POIs. Montenegro's Cyrillic title rendered correctly. |
+| §5. Storage | Host report checks live filesystems and configured pack locations. The release includes the previously tested disposable WSL compaction drill. This calibration measured logical database and allocated geographic storage. |
+| §6. Packs | Prompt 16 covered checksums, interrupted export, incompatible targets, schema-forward migration and PostgreSQL 17 → 18 / PostGIS 3.7 recovery. The calibration export is a sources-off recovery point for the complete four-area installation, including retained ready history. |
+| §§7–8. Planning and launcher | New-country plans use provisional provider masks before OSM and exact masks afterwards. The planner identifies matching core and settings keys. Apply verifies the cached rasters. The sizing snapshot includes deduplicated continental inputs. Prompt 17 verified the Windows PowerShell menus, safe settings edits, detached imports surviving launcher exit and first-time restore. |
+| §9. Outstanding real-data coverage | Whole-Europe acquisition, continental performance, real Norway above 60°N and real Greek-area acceptance remain pending operator authorization. Northern and Greek fixtures do not establish national readiness. A new Windows OS installation, sudden power loss, a newer PostGIS major and different host hardware were outside the calibration drill. The external filesystem exercised here was exFAT. |
+
 ## Prompt 17 · Windows launcher
 
 The standard-library launcher offers grouped country selection, a confirmed detached import, progress reconnection, four pack operations and validated pack-location editing. First-time setup can restore a completed pack or continue with a country import. The chooser has 52 entries, including the mainland Portugal subarea and the continental extract. Its 2026-12-23 PBF sizes came from HEAD requests to the URLs in Geofabrik’s machine-readable index. Country estimates use provider extract area and the measured mainland build. An OSM dry run rechecks the actual selection, caches and available storage before bulk acquisition. [Windows commands and planning assumptions](../README.md#start-from-windows)
@@ -12,7 +81,7 @@ The standard-library launcher offers grouped country selection, a confirmed deta
 
 On implementation commit `4180852`, the complete offline fixture suite passed all 236 tests, zero skipped, in 148.39 s of pytest time. This included actual PostGIS, GDAL, QGIS exports and restart checks. All 60 launcher tests also passed independently. The rebuilt live service passed its smoke checks with mainland Portugal and Montenegro ready. The final compact preflight on Windows reported the remaining OSM download, peak additional database bytes, work space, build time and free space. Declining it started no new job. Reconnecting displayed the previous job’s four ready revisions.
 
-The retained Windows menu pack is `geoservice-20261223T172918Z-7b59e33c` under `geoservide_tmp/launcher-drill-cmintnuj` on the operator’s exFAT test drive. An earlier drill wrapper misquoted its export directory. The misplaced directory was moved under `geoservide_tmp/launcher17-first-export` and Windows confirmed it there. The final PowerShell drill checked the destination against the pack’s parent before writing.
+The retained Windows menu pack is `geoservice-20261223T172918Z-7b59e33c` in the operator’s exFAT test directory. An earlier drill wrapper misquoted its export directory. The misplaced directory was moved inside the authorized test directory and Windows confirmed it there. The final PowerShell drill checked the destination against the pack’s parent before writing.
 
 To repeat the scripted menu check, prepare a separate checkout with a unique Compose project and unused API port, an empty geographic root, no private environment file, and a `.launcher-drill` marker. From PowerShell run `tests/acceptance/launcher_windows.ps1 -Launcher $Launcher -Pack $Pack -ExportDirectory $ExportDirectory`. Supply the disposable launcher's UNC path, a verified Montenegro pack, and a new subdirectory of its parent. Setup builds the image. OSM planning reads provider metadata. For a live detachment check, initiate the import there, close the launcher during progress and run `import-progress` in a new PowerShell. A stopped worker is recoverable by rerunning the import plan. The OSM stage can select a newer provider release if its preceding revision was already published. A whole-Europe import and a host power-loss drill were outside this run.
 
@@ -20,7 +89,7 @@ To repeat the scripted menu check, prepare a separate checkout with a unique Com
 
 `pack export`, `verify`, `list` and `restore [--dry-run]` use a format 1 manifest and a parallel, compressed PostgreSQL directory dump. A completed export contains the hashes and byte lengths of all payload files. The portable copy contains source data only when requested. A restore validates the new database and geographic root before activating both through a single selector. The previous database and files remain available. The [maintenance guide](maintenance.md#backup-and-restore-drill) covers external mounts, recovery after reinstall, rollback, and the original CLI spellings.
 
-**Real exFAT drill, 2026-12-23.** The calibration installation used Montenegro’s real OSM, DEM, 20 m contours and hillshade. Mainland Portugal was registered with no published revisions in this isolated installation. All external writes went to the `geoservide_tmp` directory on drive L. Windows identified L: as exFAT. Both the source and recovery services used Linux storage for the live database and geographic root. The pack omitted raw sources.
+**Real exFAT drill, 2026-12-23.** The calibration installation used Montenegro’s real OSM, DEM, 20 m contours and hillshade. Mainland Portugal was registered with no published revisions in this isolated installation. All external writes went inside the authorized test directory. Windows identified the volume as exFAT. Both the source and recovery services used Linux storage for the live database and geographic root. The pack omitted raw sources.
 
 | Final pack from commit `828d0fe` | Measured result |
 |---|---:|
@@ -33,7 +102,7 @@ The complete catalog and point response matched. The topographic PNG SHA-256 mat
 
 **Recovery checks.** The full offline suite passed all 220 tests in 151.16 s of pytest time. It covered a damaged dump file, interruption before publication, refusal of an incompatible PostgreSQL major, raw-source inclusion, and restoring an actual migration-006 database through migration 007. The fixture restore into a separate Compose project also exercised PostgreSQL 17 → 18 with PostGIS 3.7, restarted the restored API, and compared its complete catalog, point response and rendered topographic PNG with the originals. The operator’s running service passed its smoke checks with mainland Portugal and Montenegro ready.
 
-**Europe planning estimate.** The Prompt 13 provider sizes give a Europe-to-Montenegro PBF ratio of 1,026. Multiplying the measured 372 MB pack and first drill times (34.87 s export, 23.19 s restore) by that ratio gives approximately 382 GB, 10 hours to export and 6.6 hours to restore. This extrapolation assumes the same compression, terrain-to-vector ratio, revision history and throughput. Land area, contour density and retained revisions vary independently of PBF size. Run the export’s free-space check on the assembled installation for its actual requirement. Whole-Europe transfer, physical NTFS media and a change of PostGIS major remain unmeasured.
+**Historical Europe estimate, superseded by Prompt 18.** The Prompt 13 provider sizes give a Europe-to-Montenegro PBF ratio of 1,026. Multiplying the measured 372 MB pack and first drill times (34.87 s export, 23.19 s restore) by that ratio gives approximately 382 GB, 10 hours to export and 6.6 hours to restore. This extrapolation assumes the same compression, terrain-to-vector ratio, revision history and throughput. Land area, contour density and retained revisions vary independently of PBF size. Run the export’s free-space check on the assembled installation for its actual requirement. Whole-Europe transfer, physical NTFS media and a change of PostGIS major remain unmeasured.
 
 ## Prompt 15 · European labels, administrative meanings and country maps
 
@@ -91,7 +160,7 @@ Acquisition reused the 19 original mainland COGs and fetched three additional so
 | Portugal continuity | The saved mainland inventory and the Lisbon and Porto lookup responses matched before and after the migration and Montenegro publication. Ready revisions remained OSM 1, DEM 2, contours 3 and hillshade 4. |
 | Explicit freshness check | Montenegro OSM returned `current` against provider metadata on the day of verification. |
 
-**Whole-Europe preflight.** The live metadata-only dry run mapped 49 areas to a single dated Europe PBF of 35,792,796,920 bytes. Estimates were 180,634,472,862 bytes for the final tables, 542,171,854,042 bytes of additional peak DB space, and 137,573,171,200 bytes of work space including a 128 GiB flat-nodes allowance. Estimated build time was 17,022 seconds excluding download. The guest free-space checks passed and the planner warned about visible RAM. No continental PBF was downloaded. Continental build time, usable coverage and peak disk consumption remain unverified. Inspect the host backing disks as well as the guest preflight before authorizing a large import.
+**Historical whole-Europe preflight, superseded by Prompt 18.** The live metadata-only dry run mapped 49 areas to a single dated Europe PBF of 35,792,796,920 bytes. Estimates were 180,634,472,862 bytes for the final tables, 542,171,854,042 bytes of additional peak DB space, and 137,573,171,200 bytes of work space including a 128 GiB flat-nodes allowance. Estimated build time was 17,022 seconds excluding download. The guest free-space checks passed and the planner warned about visible RAM. No continental PBF was downloaded. Continental build time, usable coverage and peak disk consumption remain unverified. Inspect the host backing disks as well as the guest preflight before authorizing a large import.
 
 **Reproduce from WSL.** The first command only reads metadata. The second explicitly authorizes a Montenegro acquisition or verified reuse. The check-updates command reads provider metadata. Ordinary API lookups use local data.
 

@@ -1,6 +1,6 @@
 # Mainland Portugal acceptance
 
-**Pending for nationwide elevation, contours and hillshade.** This is an operator procedure for a dedicated real-data installation. The synthetic fixture command in the README is a separate release test. Complete this procedure before declaring national geographic readiness. Keep the results and measured storage/timing with the source revisions. No step is scheduled.
+The nationwide terrain migration and mainland probes are recorded in [implementation status](implementation-status.md). Use this procedure to repeat mainland acceptance on a dedicated installation. For country selections, use the [Europe procedure](maintenance.md#whole-europe-import). The synthetic fixture command in the README is a separate release test. Complete this procedure before declaring national geographic readiness. Keep the results and measured storage/timing with the source revisions. No step is scheduled.
 
 ## Prepare a separate project and plan
 
